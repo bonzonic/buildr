@@ -4,10 +4,10 @@ A daily village-building puzzle for Reddit, built on Devvit Web for Reddit's Gam
 
 Lay the block you're given on a 6×6 plot. When blocks form a building's pattern they light up: tap them, tap again to combine, then place the building on one of the freed plots. Different buildings next to each other earn bonus points.
 
-- **Daily village**: everyone gets the same 40 blocks and the same 4 buildings each day (UTC). Highest score wins. Retry as often as you like; your best score counts.
+- **Daily village**: everyone gets the same 40 blocks each day (UTC). Two core buildings (Workshop, Hearth Home) are always available; two more rotate daily. Highest score wins. Retry as often as you like; your best score counts.
 - **Normal**: endless blocks. Reach 40 points to clear the village before the plot fills up.
 
-You only ever see the block you're holding, never the ones coming next.
+You only ever see the block you're holding, never the ones coming next. Tap a plot or drag the block onto it. You get one undo per attempt (button or Z).
 
 ## Play it locally (no Reddit account needed)
 

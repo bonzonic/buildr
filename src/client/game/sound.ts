@@ -142,6 +142,11 @@ class Sfx {
     this.tone(1568, 0.3, { gain: 0.08, at: 0.12 });
   }
 
+  undo() {
+    this.noise(0.25, { freq: 2500, gain: 0.2, type: 'bandpass', q: 1.2, sweepTo: 500 });
+    this.tone(784, 0.15, { type: 'triangle', gain: 0.14, to: 523 });
+  }
+
   invalid() {
     this.tone(180, 0.12, { type: 'square', gain: 0.08, to: 140 });
   }

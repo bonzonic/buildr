@@ -1128,3 +1128,57 @@ button {
     padding: 10px 12px;
   }
 }
+
+/* ------------------------------------------------------------------ core / today badges, undo, drag */
+
+.badge {
+  display: inline-block;
+  margin-top: 3px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.badge.core {
+  background: #e4d5b5;
+  color: var(--ink-soft);
+}
+
+.badge.today {
+  background: #2f6b4a;
+  color: #eaf6dc;
+}
+
+.undo-btn {
+  margin-top: 8px;
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+  transform: none;
+}
+
+.current-block {
+  cursor: grab;
+  touch-action: none;
+}
+
+.current-block.lifted {
+  opacity: 0.25;
+}
+
+.held.dragged {
+  filter: drop-shadow(0 14px 10px rgba(0, 0, 0, 0.45));
+}
+
+.held.dragged .block {
+  transform: scale(1.08);
+}
+
+.board.holding {
+  touch-action: none;
+}

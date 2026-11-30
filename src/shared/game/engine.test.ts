@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   apply,
+  CORE_RECIPES,
   currentPiece,
   dailyConfig,
   findMatches,
@@ -33,6 +34,17 @@ test('daily config is deterministic per date and differs between dates', () => {
     a.recipes.map(recipeSize).sort(),
     [2, 3, 3, 4]
   );
+});
+
+test('core buildings appear every day; the other two rotate', () => {
+  const days = ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06'];
+  const rotating = new Set<string>();
+  for (const d of days) {
+    const r = dailyConfig(d).recipes;
+    assert.deepEqual(r.slice(0, 2), [...CORE_RECIPES]);
+    rotating.add(r.slice(2).join(','));
+  }
+  assert.ok(rotating.size > 1, 'rotating buildings should change between days');
 });
 
 test('piece sequence is identical for everyone on the same day', () => {

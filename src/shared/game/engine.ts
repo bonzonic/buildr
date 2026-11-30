@@ -70,18 +70,21 @@ export function dateKey(d: Date = new Date()): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** Pick today's recipes: one 2-block, two 3-block, one 4-block. */
+/** Always available, every day. */
+export const CORE_RECIPES: readonly BuildingId[] = ['workshop', 'hearth'];
+
+/**
+ * Today's recipes = the core set + two that rotate daily:
+ * one more 3-block building and one 4-block building.
+ */
 export function pickRecipes(seed: number): BuildingId[] {
   const rand = mulberry32(mixSeed(seed, 9999));
-  const bySize = (n: number) =>
+  const pool = (n: number) =>
     shuffle(
-      ALL_BUILDINGS.filter((b) => recipeSize(b) === n),
+      ALL_BUILDINGS.filter((b) => recipeSize(b) === n && !CORE_RECIPES.includes(b)),
       rand
     );
-  const two = bySize(2);
-  const three = bySize(3);
-  const four = bySize(4);
-  return [two[0]!, three[0]!, three[1]!, four[0]!];
+  return [...CORE_RECIPES, pool(3)[0]!, pool(4)[0]!];
 }
 
 export function dailyConfig(key: string): Config {
