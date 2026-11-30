@@ -12,7 +12,7 @@ import {
 } from './content.ts';
 import { hashString, mixSeed, mulberry32, shuffle } from './rng.ts';
 
-export const SIZE = 6;
+export const SIZE = 5;
 export const CELLS = SIZE * SIZE;
 
 export type Cell =
@@ -62,8 +62,8 @@ export interface Match {
 
 // ---------------------------------------------------------------- config
 
-export const DAILY_PIECES = 40;
-export const NORMAL_TARGET = 40;
+export const DAILY_PIECES = 30;
+export const NORMAL_TARGET = 30;
 
 /** UTC date key, e.g. "2026-12-01". */
 export function dateKey(d: Date = new Date()): string {

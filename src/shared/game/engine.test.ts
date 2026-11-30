@@ -117,7 +117,7 @@ test('full flow: place, combine, hold, build, then replay gives same score', () 
       s = apply(s, combine);
       moves.push(combine);
       assert.ok(s.holding);
-      assert.throws(() => apply(s, { t: 'place', c: 35 }), /building first/);
+      assert.throws(() => apply(s, { t: 'place', c: SIZE * SIZE - 1 }), /building first/);
       const build: Move = { t: 'build', c: m.cells[0]! };
       s = apply(s, build);
       moves.push(build);
@@ -147,7 +147,7 @@ test('daily game ends when blocks run out and nothing can combine', () => {
   const cfg = cfgWith(['conservatory'], { pieceLimit: 2 });
   let s = newGame(cfg);
   s = apply(s, { t: 'place', c: 0 });
-  s = apply(s, { t: 'place', c: 35 });
+  s = apply(s, { t: 'place', c: SIZE * SIZE - 1 });
   assert.equal(s.status, 'over');
 });
 

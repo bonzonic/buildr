@@ -90,7 +90,7 @@ function useCellSize() {
       const availW = isWide ? w - 380 : w - 60;
       const availH = isWide ? h - 150 : h - 320;
       setWide(isWide);
-      setCell(Math.max(40, Math.min(96, Math.floor(Math.min(availW, availH) / SIZE))));
+      setCell(Math.max(40, Math.min(110, Math.floor(Math.min(availW, availH) / SIZE))));
     };
     calc();
     window.addEventListener('resize', calc);
@@ -471,7 +471,7 @@ export function App() {
       if (d) {
         e.preventDefault();
         setCursor((cur) => {
-          const base = cur ?? 14;
+          const base = cur ?? Math.floor((SIZE * SIZE) / 2);
           const { r, c } = rc(base);
           const nr = Math.min(SIZE - 1, Math.max(0, r + d[0]));
           const nc = Math.min(SIZE - 1, Math.max(0, c + d[1]));
