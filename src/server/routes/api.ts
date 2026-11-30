@@ -1,13 +1,27 @@
 import { Hono } from 'hono';
 import { redis, reddit } from '@devvit/web/server';
-import type { DailyInfo, ErrorResponse, SubmitRequest, SubmitResponse } from '../../shared/api';
-import { dailyConfig, dateKey, InvalidMove, replay, scoreBoard } from '../../shared/game/engine';
+import type {
+  DailyInfo,
+  ErrorResponse,
+  SubmitRequest,
+  SubmitResponse,
+} from '../../shared/api';
+import {
+  dailyConfig,
+  dateKey,
+  InvalidMove,
+  replay,
+  scoreBoard,
+} from '../../shared/game/engine';
 
 export const api = new Hono();
 
 const lbKey = (date: string) => `lb:${date}`;
 
-async function dailyInfo(date: string, username: string | null): Promise<DailyInfo> {
+async function dailyInfo(
+  date: string,
+  username: string | null
+): Promise<DailyInfo> {
   const key = lbKey(date);
   const [players, topRaw, best, rankAsc] = await Promise.all([
     redis.zCard(key),
@@ -33,15 +47,24 @@ api.get('/daily', async (c) => {
 api.post('/daily/submit', async (c) => {
   const username = (await reddit.getCurrentUsername()) ?? null;
   if (!username) {
-    return c.json<ErrorResponse>({ status: 'error', message: 'Log in to save scores' }, 401);
+    return c.json<ErrorResponse>(
+      { status: 'error', message: 'Log in to save scores' },
+      401
+    );
   }
   const body = await c.req.json<SubmitRequest>();
   const today = dateKey();
   if (body.date !== today) {
-    return c.json<ErrorResponse>({ status: 'error', message: 'That puzzle has ended' }, 400);
+    return c.json<ErrorResponse>(
+      { status: 'error', message: 'That puzzle has ended' },
+      400
+    );
   }
   if (!Array.isArray(body.moves) || body.moves.length > 500) {
-    return c.json<ErrorResponse>({ status: 'error', message: 'Bad move list' }, 400);
+    return c.json<ErrorResponse>(
+      { status: 'error', message: 'Bad move list' },
+      400
+    );
   }
 
   // Never trust a score from the client: replay the moves with the shared rules.
@@ -49,7 +72,10 @@ api.post('/daily/submit', async (c) => {
   try {
     const final = replay(dailyConfig(today), body.moves);
     if (final.status === 'playing') {
-      return c.json<ErrorResponse>({ status: 'error', message: 'Game not finished' }, 400);
+      return c.json<ErrorResponse>(
+        { status: 'error', message: 'Game not finished' },
+        400
+      );
     }
     score = scoreBoard(final.board).total;
   } catch (e) {
@@ -59,7 +85,8 @@ api.post('/daily/submit', async (c) => {
 
   const key = lbKey(today);
   const previous = await redis.zScore(key, username);
-  const improved = previous === undefined || previous === null || score > previous;
+  const improved =
+    previous === undefined || previous === null || score > previous;
   if (improved) {
     await redis.zAdd(key, { member: username, score });
     await redis.expire(key, 60 * 60 * 24 * 30);

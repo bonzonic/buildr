@@ -2,12 +2,13 @@
 
 A daily village-building puzzle for Reddit, built on Devvit Web for Reddit's Game of the Day hackathon.
 
-Lay the block you're given on a 5×5 plot. When blocks form a building's pattern they light up: tap them, tap again to combine, then place the building on one of the freed plots. Different buildings next to each other earn bonus points.
+Raise a little countryside village on a tilted 5×5 field. You're handed one material at a time (brick, stone, timber, glass or straw) and lay it on the field. When materials form a building's pattern they glow: tap them, tap again to build, then place the building on one of the freed plots.
 
-- **Daily village**: everyone gets the same 30 blocks each day (UTC). Two core buildings (Workshop, Hearth Home) are always available; two more rotate daily. Highest score wins. Retry as often as you like; your best score counts.
-- **Normal**: endless blocks. Reach 30 points to clear the village before the plot fills up.
-
-You only ever see the block you're holding, never the ones coming next. Tap a plot or drag the block onto it. You get one undo per attempt (button or Z).
+- **20 buildings**, 6 available each day (2 core + 4 rotating). Every day's set includes a combo pair, a building with a special action, and a big 4-block building.
+- **Combos**: buildings score bonus points when they sit side by side with their partners (Farmhouse + Barn +3, Windmill + Bakehouse +3, …). The Lantern Post gives +1 to every neighbour.
+- **Special actions** from buildings: Swap two blocks (Workshop), Move a block (Stable), Toss your block (Compost Heap), Stash a block for later (Storehouse), Peek at the next block (Lookout), +1 Undo (Bell Tower).
+- **Daily village**: same 30 blocks for everyone each day (UTC). Highest score wins; retry as often as you like, your best counts. One undo per attempt.
+- **Normal**: endless blocks; reach 30 points before the field fills up.
 
 ## Play it locally (no Reddit account needed)
 

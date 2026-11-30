@@ -8,15 +8,27 @@ import {
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import { BUILDINGS, MATERIAL_INFO, patternCells, type BuildingId, type Material } from '../../shared/game/content';
+import {
+  ABILITY_INFO,
+  BUILDINGS,
+  MATERIAL_INFO,
+  combosFor,
+  patternCells,
+  type BuildingId,
+  type Material,
+} from '../../shared/game/content';
 import {
   apply,
+  canPeek,
+  canStash,
   CORE_RECIPES,
+  countBuilding,
   currentPiece,
   dailyConfig,
   dateKey,
   findMatches,
   newGame,
+  nextPiece,
   normalConfig,
   piecesLeft,
   scoreBoard,
@@ -27,37 +39,56 @@ import {
   type State,
 } from '../../shared/game/engine';
 import type { DailyInfo, SubmitResponse } from '../../shared/api';
-import { Block, BuildingArt } from './art';
+import { BuildingArt, Bush, Chip, Pile, Tree } from './art';
+import { Scenery } from './scenery';
 import { sfx } from './sound';
 import { fetchDaily, submitDaily, type WithSource } from './api';
 
 // ------------------------------------------------------------------ helpers
 
 type Screen = 'start' | 'play';
+type Tool =
+  | null
+  | { kind: 'swap'; first: number | null }
+  | { kind: 'move'; from: number | null };
 
-interface Floater {
+interface Fx {
   id: number;
   text: string;
   x: number;
   y: number;
+  big?: boolean;
 }
 
 interface Merging {
-  r: BuildingId;
   cells: number[];
-  cx: number; // centroid in board px
+  cx: number;
   cy: number;
 }
 
+interface ScreenLabel {
+  x: number;
+  y: number;
+  text: string;
+  hot?: boolean;
+}
+
+const TILT = 34; // degrees the board leans back
 const rc = (i: number) => ({ r: Math.floor(i / SIZE), c: i % SIZE });
+const newSeed = () => (Math.random() * 2 ** 32) >>> 0;
 
 function prettyDate(key: string) {
   const d = new Date(`${key}T00:00:00Z`);
-  return d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' });
+  return d.toLocaleDateString('en-US', {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+    timeZone: 'UTC',
+  });
 }
 
 /** Smoothly count a number towards its target. */
-function useTween(target: number, ms = 450) {
+function useTween(target: number, ms = 500) {
   const [value, setValue] = useState(target);
   const from = useRef(target);
   useEffect(() => {
@@ -66,8 +97,7 @@ function useTween(target: number, ms = 450) {
     let raf = 0;
     const tick = (now: number) => {
       const t = Math.min(1, (now - start) / ms);
-      const eased = 1 - Math.pow(1 - t, 3);
-      const v = Math.round(a + (target - a) * eased);
+      const v = Math.round(a + (target - a) * (1 - Math.pow(1 - t, 3)));
       setValue(v);
       from.current = v;
       if (t < 1) raf = requestAnimationFrame(tick);
@@ -79,18 +109,18 @@ function useTween(target: number, ms = 450) {
 }
 
 function useCellSize() {
-  const [cell, setCell] = useState(64);
+  const [cell, setCell] = useState(80);
   const [wide, setWide] = useState(true);
   useLayoutEffect(() => {
     const calc = () => {
       const w = window.innerWidth;
       const h = window.innerHeight;
       const isWide = w >= 760 && w / h > 1.05;
-      // subtract side panel / page padding (16px*2) and the grass frame (14px*2)
-      const availW = isWide ? w - 380 : w - 60;
-      const availH = isWide ? h - 150 : h - 320;
+      // the field is ~5.7 cells wide (board + grass edge); tilted, ~5.85 cells tall with headroom
+      const byW = (isWide ? w - 400 : w - 36) / 5.7;
+      const byH = (isWide ? h - 130 : h - 140) / 5.85;
       setWide(isWide);
-      setCell(Math.max(40, Math.min(110, Math.floor(Math.min(availW, availH) / SIZE))));
+      setCell(Math.max(44, Math.min(120, Math.floor(Math.min(byW, byH)))));
     };
     calc();
     window.addEventListener('resize', calc);
@@ -101,12 +131,27 @@ function useCellSize() {
 
 // ------------------------------------------------------------------ small pieces
 
-function RecipeCard({ r, ready }: { r: BuildingId; ready: boolean }) {
-  const core = CORE_RECIPES.includes(r);
+function RecipeCard({
+  r,
+  ready,
+  today,
+}: {
+  r: BuildingId;
+  ready: boolean;
+  today: readonly BuildingId[];
+}) {
   const b = BUILDINGS[r];
   const cells = patternCells(b.pattern);
   const rows = b.pattern.length;
   const cols = Math.max(...b.pattern.map((p) => p.length));
+  const core = CORE_RECIPES.includes(r);
+  const combos = combosFor(r)
+    .sort(
+      (x, y) =>
+        Number(today.includes(y.with)) - Number(today.includes(x.with)) ||
+        y.bonus - x.bonus
+    )
+    .slice(0, 2);
   return (
     <div className={`recipe ${ready ? 'ready' : ''}`}>
       <div className="recipe-art">
@@ -116,13 +161,49 @@ function RecipeCard({ r, ready }: { r: BuildingId; ready: boolean }) {
         <div className="recipe-name">
           {b.name} <span className="pts">+{b.points}</span>
         </div>
-        <div className={`badge ${core ? 'core' : 'today'}`}>{core ? 'Core' : 'Today'}</div>
-        <div className="recipe-pattern" style={{ gridTemplateColumns: `repeat(${cols}, 1fr)`, gridTemplateRows: `repeat(${rows}, 1fr)`, width: cols * 22, height: rows * 22 }}>
-          {cells.map(([row, col, m]) => (
-            <div key={`${row}-${col}`} style={{ gridRow: row + 1, gridColumn: col + 1 }} title={MATERIAL_INFO[m].name}>
-              <Block m={m} className="mini" />
-            </div>
-          ))}
+        <div className="recipe-row">
+          <div
+            className="recipe-pattern"
+            style={{
+              gridTemplateColumns: `repeat(${cols}, 16px)`,
+              gridTemplateRows: `repeat(${rows}, 16px)`,
+            }}
+          >
+            {cells.map(([row, col, m]) => (
+              <div
+                key={`${row}-${col}`}
+                style={{ gridRow: row + 1, gridColumn: col + 1 }}
+                title={MATERIAL_INFO[m].name}
+              >
+                <Chip m={m} size={16} />
+              </div>
+            ))}
+          </div>
+          <div className="tags">
+            <span className={`badge ${core ? 'core' : 'today'}`}>
+              {core ? 'Core' : 'Today'}
+            </span>
+            {b.ability && (
+              <span
+                className="badge ability"
+                title={ABILITY_INFO[b.ability].desc}
+              >
+                {ABILITY_INFO[b.ability].name}
+              </span>
+            )}
+          </div>
+        </div>
+        <div className="combo-line">
+          {r === 'lantern'
+            ? '+1 next to any building'
+            : combos.map((c) => (
+                <span
+                  key={c.with}
+                  className={today.includes(c.with) ? 'live' : ''}
+                >
+                  ♥ {BUILDINGS[c.with].name} +{c.bonus}
+                </span>
+              ))}
         </div>
       </div>
     </div>
@@ -143,9 +224,20 @@ function MuteButton() {
       <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
         <path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor" />
         {muted ? (
-          <path d="M16 9l5 6M21 9l-5 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+          <path
+            d="M16 9l5 6M21 9l-5 6"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+          />
         ) : (
-          <path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round" />
+          <path
+            d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"
+            stroke="currentColor"
+            strokeWidth="2"
+            fill="none"
+            strokeLinecap="round"
+          />
         )}
       </svg>
     </button>
@@ -164,55 +256,84 @@ export function App() {
   const [selected, setSelected] = useState<Match | null>(null);
   const [merging, setMerging] = useState<Merging | null>(null);
   const [hover, setHover] = useState<number | null>(null);
-  const [cursor, setCursor] = useState<number | null>(null); // keyboard focus cell
-  const [floaters, setFloaters] = useState<Floater[]>([]);
+  const [cursor, setCursor] = useState<number | null>(null);
+  const [fx, setFx] = useState<Fx[]>([]);
   const [shake, setShake] = useState<number | null>(null);
   const [daily, setDaily] = useState<WithSource<DailyInfo> | null>(null);
   const [result, setResult] = useState<WithSource<SubmitResponse> | null>(null);
   const [attempts, setAttempts] = useState(0);
-  const [undoSnap, setUndoSnap] = useState<{ game: State; moves: Move[] } | null>(null);
-  const [undosLeft, setUndosLeft] = useState(1);
+  const [undoSnap, setUndoSnap] = useState<{
+    game: State;
+    moves: Move[];
+  } | null>(null);
+  const [undosUsed, setUndosUsed] = useState(0);
   const [dragging, setDragging] = useState<Material | null>(null);
+  const [tool, setTool] = useState<Tool>(null);
+  const [labels, setLabels] = useState<ScreenLabel[]>([]);
 
   const { cell, wide } = useCellSize();
   const boardRef = useRef<HTMLDivElement>(null);
   const heldRef = useRef<HTMLDivElement>(null);
   const heldPos = useRef({ x: 0, y: 0, tx: 0, ty: 0 });
-  const floaterId = useRef(0);
+  const fxId = useRef(0);
   const dragRef = useRef<HTMLDivElement>(null);
   const dragStart = useRef({ x: 0, y: 0 });
   const suppressUntil = useRef(0);
 
   const piece = currentPiece(game);
+  const next = canPeek(game) ? nextPiece(game) : null;
   const left = piecesLeft(game);
-  const matches = useMemo(() => (game.holding ? [] : findMatches(game.board, game.config.recipes)), [game]);
-  const litCells = useMemo(() => new Set(matches.flatMap((m) => m.cells)), [matches]);
-  const readyRecipes = useMemo(() => new Set(matches.map((m) => m.r)), [matches]);
-  const score = scoreBoard(game.board);
+  const matches = useMemo(
+    () => (game.holding ? [] : findMatches(game.board, game.config.recipes)),
+    [game]
+  );
+  const litCells = useMemo(
+    () => new Set(matches.flatMap((m) => m.cells)),
+    [matches]
+  );
+  const readyRecipes = useMemo(
+    () => new Set(matches.map((m) => m.r)),
+    [matches]
+  );
+  const score = useMemo(() => scoreBoard(game.board), [game.board]);
   const shownScore = useTween(score.total);
   const isDaily = game.config.mode === 'daily';
   const target = game.config.target;
+  const undosAllowed = 1 + countBuilding(game.board, 'belltower');
+  const undosLeft = Math.max(0, undosAllowed - undosUsed);
 
-  // load today's leaderboard info
+  /** Where a plot is on screen (the board is tilted in 3D, so ask the browser). */
+  const plotRect = useCallback(
+    (i: number) =>
+      boardRef.current
+        ?.querySelector<HTMLElement>(`[data-i="${i}"]`)
+        ?.getBoundingClientRect() ?? null,
+    []
+  );
+
   useEffect(() => {
     void fetchDaily(today).then(setDaily);
   }, [today]);
 
-  // mute audio while hidden
+  // local dev only: lets tests set up a board (window.__buildr.setGame)
+  useEffect(() => {
+    if ((import.meta as { env?: { DEV?: boolean } }).env?.DEV) {
+      (window as unknown as { __buildr: unknown }).__buildr = { setGame, game };
+    }
+  }, [game]);
+
   useEffect(() => {
     const onVis = () => sfx.setHidden(document.hidden);
     document.addEventListener('visibilitychange', onVis);
     return () => document.removeEventListener('visibilitychange', onVis);
   }, []);
 
-  // chime when new recipes light up
   const prevLit = useRef(0);
   useEffect(() => {
     if (matches.length > prevLit.current) sfx.chime();
     prevLit.current = matches.length;
   }, [matches.length]);
 
-  // game end
   const ended = game.status !== 'playing';
   useEffect(() => {
     if (!ended) return;
@@ -227,21 +348,51 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ended]);
 
-  const start = useCallback(
-    (cfg: Config) => {
-      setGame(newGame(cfg));
-      setMoves([]);
-      setSelected(null);
-      setMerging(null);
-      setResult(null);
-      setFloaters([]);
-      setUndoSnap(null);
-      setUndosLeft(1);
-      setScreen('play');
-      if (cfg.mode === 'daily') setAttempts((a) => a + 1);
+  const start = useCallback((cfg: Config) => {
+    setGame(newGame(cfg));
+    setMoves([]);
+    setSelected(null);
+    setMerging(null);
+    setResult(null);
+    setFx([]);
+    setUndoSnap(null);
+    setUndosUsed(0);
+    setTool(null);
+    setScreen('play');
+    if (cfg.mode === 'daily') setAttempts((a) => a + 1);
+  }, []);
+
+  const addFx = useCallback(
+    (text: string, x: number, y: number, big = false) => {
+      const id = ++fxId.current;
+      setFx((f) => [...f, { id, text, x, y, big }]);
+      window.setTimeout(() => setFx((f) => f.filter((e) => e.id !== id)), 1300);
     },
     []
   );
+
+  /** Apply a move; remember the state before it for undo. */
+  const doMove = useCallback(
+    (m: Move, keepUndo = false) => {
+      try {
+        const nextState = apply(game, m);
+        if (!keepUndo) setUndoSnap({ game, moves });
+        setGame(nextState);
+        setMoves((ms) => [...ms, m]);
+        return nextState;
+      } catch {
+        sfx.invalid();
+        return null;
+      }
+    },
+    [game, moves]
+  );
+
+  const bump = (i: number) => {
+    sfx.invalid();
+    setShake(i);
+    window.setTimeout(() => setShake(null), 350);
+  };
 
   const cellCenter = useCallback(
     (i: number) => {
@@ -251,111 +402,151 @@ export function App() {
     [cell]
   );
 
-  const addFloater = useCallback((text: string, x: number, y: number) => {
-    const id = ++floaterId.current;
-    setFloaters((f) => [...f, { id, text, x, y }]);
-    window.setTimeout(() => setFloaters((f) => f.filter((x2) => x2.id !== id)), 1100);
-  }, []);
-
-  const doMove = useCallback(
-    (m: Move) => {
-      try {
-        const next = apply(game, m);
-        setGame(next);
-        setMoves((ms) => [...ms, m]);
-        return next;
-      } catch {
-        sfx.invalid();
-        return null;
-      }
-    },
-    [game]
-  );
-
-  const bump = (i: number) => {
-    sfx.invalid();
-    setShake(i);
-    window.setTimeout(() => setShake(null), 350);
-  };
-
   const onCell = useCallback(
     (i: number) => {
       if (game.status !== 'playing' || merging) return;
       const c = game.board[i]!;
 
-      // 1. holding a building: drop it on a freed plot
+      // 0. a special action is in progress
+      if (tool?.kind === 'swap') {
+        if (c.k !== 'block') return bump(i);
+        if (tool.first === null) {
+          sfx.select();
+          return setTool({ kind: 'swap', first: i });
+        }
+        if (tool.first === i) return setTool({ kind: 'swap', first: null });
+        if (doMove({ t: 'swap', a: tool.first, b: i })) sfx.swap();
+        return setTool(null);
+      }
+      if (tool?.kind === 'move') {
+        if (tool.from === null || c.k === 'block') {
+          if (c.k !== 'block') return bump(i);
+          sfx.select();
+          return setTool({ kind: 'move', from: i });
+        }
+        if (c.k !== 'empty') return bump(i);
+        const from = game.board[tool.from]!;
+        if (doMove({ t: 'move', from: tool.from, to: i }) && from.k === 'block')
+          sfx.place(from.m);
+        return setTool(null);
+      }
+
+      // 1. carrying a building: drop it on a freed plot
       if (game.holding) {
         if (performance.now() < suppressUntil.current) return;
-        if (game.holding.cells.includes(i)) {
-
-          const before = scoreBoard(game.board).total;
-          const next = doMove({ t: 'build', c: i });
-          if (next) {
-            sfx.build();
-            const gained = scoreBoard(next.board).total - before;
-            const p = cellCenter(i);
-            addFloater(`+${gained}`, p.x, p.y - cell * 0.4);
+        if (!game.holding.cells.includes(i)) return bump(i);
+        const before = scoreBoard(game.board);
+        const built = game.holding.b;
+        const nextState = doMove({ t: 'build', c: i }, true);
+        if (nextState) {
+          const after = scoreBoard(nextState.board);
+          const rect = plotRect(i);
+          const gainedCombo = after.combo - before.combo;
+          sfx.build();
+          if (rect) {
+            const x = rect.left + rect.width / 2;
+            addFx(`+${after.total - before.total}`, x, rect.top);
+            if (gainedCombo > 0) {
+              window.setTimeout(() => sfx.combo(), 220);
+              addFx(`Combo +${gainedCombo}!`, x, rect.top - 36, true);
+            }
+            const ability = BUILDINGS[built].ability;
+            if (ability)
+              window.setTimeout(
+                () =>
+                  addFx(
+                    `${ABILITY_INFO[ability].name} unlocked`,
+                    x,
+                    rect.top - 70
+                  ),
+                300
+              );
           }
-        } else bump(i);
+        }
         return;
       }
 
       // 2. glowing blocks: first tap selects, second tap combines
       if (litCells.has(i)) {
         const containing = matches.filter((m) => m.cells.includes(i));
-        if (selected && selected.cells.includes(i) && containing.some((m) => m.r === selected.r && m.cells.join() === selected.cells.join())) {
-          // combine!
+        const same = (m: Match) =>
+          !!selected &&
+          m.r === selected.r &&
+          m.cells.join() === selected.cells.join();
+        if (selected && selected.cells.includes(i) && containing.some(same)) {
           const pts = selected.cells.map(cellCenter);
           const cx = pts.reduce((s, p) => s + p.x, 0) / pts.length;
           const cy = pts.reduce((s, p) => s + p.y, 0) / pts.length;
-          setMerging({ r: selected.r, cells: selected.cells, cx, cy });
+          setMerging({ cells: selected.cells, cx, cy });
           sfx.combine();
           const chosen = selected;
+          const rects = chosen.cells
+            .map(plotRect)
+            .filter((r): r is DOMRect => !!r);
           setUndoSnap({ game, moves });
           window.setTimeout(() => {
             setGame((g) => {
               try {
-                return apply(g, { t: 'combine', r: chosen.r, cells: chosen.cells });
+                return apply(g, {
+                  t: 'combine',
+                  r: chosen.r,
+                  cells: chosen.cells,
+                });
               } catch {
                 return g;
               }
             });
-            setMoves((ms) => [...ms, { t: 'combine', r: chosen.r, cells: chosen.cells }]);
-            const rect = boardRef.current?.getBoundingClientRect();
-            if (rect) {
-              const x = rect.left + cx;
-              const y = rect.top + cy;
+            setMoves((ms) => [
+              ...ms,
+              { t: 'combine', r: chosen.r, cells: chosen.cells },
+            ]);
+            if (rects.length) {
+              const x =
+                rects.reduce((s, r) => s + r.left + r.width / 2, 0) /
+                rects.length;
+              const y =
+                rects.reduce((s, r) => s + r.top + r.height / 2, 0) /
+                rects.length;
               heldPos.current = { x, y, tx: x, ty: y };
             }
             setMerging(null);
             setSelected(null);
-          }, 380);
+          }, 400);
           return;
         }
-        // select (cycle through overlapping recipes on repeated taps)
-        const idx = selected ? containing.findIndex((m) => m.r === selected.r && m.cells.join() === selected.cells.join()) : -1;
-        const pick = containing[(idx + 1) % containing.length] ?? containing[0]!;
-        setSelected(pick);
+        const idx = selected ? containing.findIndex(same) : -1;
+        setSelected(
+          containing[(idx + 1) % containing.length] ?? containing[0]!
+        );
         sfx.select();
         return;
       }
 
-      // 3. empty plot: lay the current block
+      // 3. empty plot: lay the block in hand
       if (c.k === 'empty') {
         if (!piece) return bump(i);
-        const snap = { game, moves };
-        const next = doMove({ t: 'place', c: i });
-        if (next) setUndoSnap(snap);
-        if (next) sfx.place(piece);
+        if (doMove({ t: 'place', c: i })) sfx.place(piece);
         setSelected(null);
         return;
       }
 
-      // 4. anything else
       if (selected) setSelected(null);
       else bump(i);
     },
-    [game, moves, merging, litCells, matches, selected, piece, doMove, cellCenter, addFloater, cell]
+    [
+      game,
+      moves,
+      merging,
+      tool,
+      litCells,
+      matches,
+      selected,
+      piece,
+      doMove,
+      cellCenter,
+      plotRect,
+      addFx,
+    ]
   );
 
   const onCellRef = useRef(onCell);
@@ -364,29 +555,43 @@ export function App() {
   }, [onCell]);
 
   const plotAt = (x: number, y: number): number | null => {
-    const el = document.elementFromPoint(x, y)?.closest('.plot') as HTMLElement | null;
+    const el = document
+      .elementFromPoint(x, y)
+      ?.closest('.plot') as HTMLElement | null;
     return el?.dataset.i ? Number(el.dataset.i) : null;
   };
 
-  const canUndo = undosLeft > 0 && undoSnap !== null && game.status === 'playing' && !merging;
+  // ------------------------------------------------------------ special actions
+  const canUndo =
+    undosLeft > 0 && undoSnap !== null && game.status === 'playing' && !merging;
   const undo = useCallback(() => {
     if (!canUndo || !undoSnap) return;
     setGame(undoSnap.game);
     setMoves(undoSnap.moves);
     setUndoSnap(null);
-    setUndosLeft((u) => u - 1);
+    setUndosUsed((u) => u + 1);
     setSelected(null);
+    setTool(null);
     sfx.undo();
   }, [canUndo, undoSnap]);
 
-  // drag the current block from the side panel onto a plot
+  const doStash = () => {
+    if (doMove({ t: 'stash' })) sfx.stash();
+  };
+  const doToss = () => {
+    if (doMove({ t: 'toss' })) sfx.toss();
+  };
+
+  // drag the block in hand onto a plot
   const startDrag = (e: ReactPointerEvent) => {
-    if (!piece || game.holding || game.status !== 'playing' || merging) return;
+    if (!piece || game.holding || game.status !== 'playing' || merging || tool)
+      return;
     e.preventDefault();
     dragStart.current = { x: e.clientX, y: e.clientY };
     setDragging(piece);
     const place = (x: number, y: number) => {
-      if (dragRef.current) dragRef.current.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -60%)`;
+      if (dragRef.current)
+        dragRef.current.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -75%)`;
     };
     const move = (ev: PointerEvent) => {
       place(ev.clientX, ev.clientY);
@@ -398,7 +603,11 @@ export function App() {
       window.removeEventListener('pointercancel', up);
       setDragging(null);
       const i = plotAt(ev.clientX, ev.clientY);
-      const moved = Math.hypot(ev.clientX - dragStart.current.x, ev.clientY - dragStart.current.y) > 8;
+      const moved =
+        Math.hypot(
+          ev.clientX - dragStart.current.x,
+          ev.clientY - dragStart.current.y
+        ) > 8;
       if (ev.type === 'pointerup' && moved && i !== null) onCellRef.current(i);
     };
     window.addEventListener('pointermove', move);
@@ -407,15 +616,20 @@ export function App() {
     requestAnimationFrame(() => place(e.clientX, e.clientY));
   };
 
-  // release a carried building over a freed plot (drag-and-drop for buildings)
+  // a carried building can be dragged and released over a freed plot
   useEffect(() => {
     if (!game.holding) return;
     const down = (ev: PointerEvent) => {
       dragStart.current = { x: ev.clientX, y: ev.clientY };
     };
     const up = (ev: PointerEvent) => {
-      const moved = Math.hypot(ev.clientX - dragStart.current.x, ev.clientY - dragStart.current.y) > 10;
-      if (!moved) return; // a plain tap is handled by the plot's click
+      if (
+        Math.hypot(
+          ev.clientX - dragStart.current.x,
+          ev.clientY - dragStart.current.y
+        ) <= 10
+      )
+        return;
       const i = plotAt(ev.clientX, ev.clientY);
       if (i === null) return;
       onCellRef.current(i);
@@ -429,7 +643,7 @@ export function App() {
     };
   }, [game.holding]);
 
-  // held building follows the pointer (smoothly), snapping onto valid plots
+  // the carried building follows the pointer smoothly
   useEffect(() => {
     if (!game.holding) return;
     const onMove = (e: PointerEvent) => {
@@ -440,9 +654,10 @@ export function App() {
     let raf = 0;
     const loop = () => {
       const p = heldPos.current;
-      p.x += (p.tx - p.x) * 0.25;
-      p.y += (p.ty - p.y) * 0.25;
-      if (heldRef.current) heldRef.current.style.transform = `translate3d(${p.x}px, ${p.y}px, 0) translate(-50%, -70%)`;
+      p.x += (p.tx - p.x) * 0.22;
+      p.y += (p.ty - p.y) * 0.22;
+      if (heldRef.current)
+        heldRef.current.style.transform = `translate3d(${p.x}px, ${p.y}px, 0) translate(-50%, -88%)`;
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
@@ -452,133 +667,285 @@ export function App() {
     };
   }, [game.holding]);
 
-  // snap held building to the hovered valid plot
+  // snap it onto the hovered freed plot
   useEffect(() => {
-    if (!game.holding || hover === null || !game.holding.cells.includes(hover)) return;
-    const rect = boardRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const p = cellCenter(hover);
-    heldPos.current.tx = rect.left + p.x;
-    heldPos.current.ty = rect.top + p.y + cell * 0.12;
-  }, [hover, game.holding, cellCenter, cell]);
+    if (!game.holding || hover === null || !game.holding.cells.includes(hover))
+      return;
+    const r = plotRect(hover);
+    if (!r) return;
+    heldPos.current.tx = r.left + r.width / 2;
+    heldPos.current.ty = r.top + r.height * 0.72;
+  }, [hover, game.holding, plotRect]);
 
-  // keyboard: arrows move, Enter/Space act, Escape deselects
+  // floating labels: the selected recipe, or what each freed plot would score
+  useLayoutEffect(() => {
+    // measured on the next frame, after the tilted board has been laid out
+    const compute = (): ScreenLabel[] => {
+      if (screen !== 'play') return [];
+      if (selected && !merging) {
+        const rects = selected.cells
+          .map(plotRect)
+          .filter((r): r is DOMRect => !!r);
+        if (!rects.length) return [];
+        const x =
+          rects.reduce((s, r) => s + r.left + r.width / 2, 0) / rects.length;
+        const y = Math.min(...rects.map((r) => r.top));
+        const b = BUILDINGS[selected.r];
+        return [{ x, y, text: `${b.name} +${b.points} · tap again to build` }];
+      }
+      if (game.holding) {
+        const before = scoreBoard(game.board).total;
+        const out: ScreenLabel[] = [];
+        for (const i of game.holding.cells) {
+          const board = game.board.slice();
+          board[i] = { k: 'building', b: game.holding.b };
+          const gain = scoreBoard(board).total - before;
+          const r = plotRect(i);
+          if (r)
+            out.push({
+              x: r.left + r.width / 2,
+              y: r.top + r.height / 2,
+              text: `+${gain}`,
+              hot: gain > BUILDINGS[game.holding.b].points,
+            });
+        }
+        return out;
+      }
+      return [];
+    };
+    const raf = requestAnimationFrame(() => setLabels(compute()));
+    return () => cancelAnimationFrame(raf);
+  }, [selected, merging, game, screen, plotRect, cell]);
+
+  // keyboard
   useEffect(() => {
     if (screen !== 'play') return;
     const onKey = (e: KeyboardEvent) => {
-      const moves: Record<string, [number, number]> = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
-      const d = moves[e.key];
+      const dirs: Record<string, [number, number]> = {
+        ArrowUp: [-1, 0],
+        ArrowDown: [1, 0],
+        ArrowLeft: [0, -1],
+        ArrowRight: [0, 1],
+      };
+      const d = dirs[e.key];
       if (d) {
         e.preventDefault();
         setCursor((cur) => {
-          const base = cur ?? Math.floor((SIZE * SIZE) / 2);
-          const { r, c } = rc(base);
-          const nr = Math.min(SIZE - 1, Math.max(0, r + d[0]));
-          const nc = Math.min(SIZE - 1, Math.max(0, c + d[1]));
-          const ni = nr * SIZE + nc;
+          const { r, c } = rc(cur ?? Math.floor((SIZE * SIZE) / 2));
+          const ni =
+            Math.min(SIZE - 1, Math.max(0, r + d[0])) * SIZE +
+            Math.min(SIZE - 1, Math.max(0, c + d[1]));
           setHover(ni);
           return ni;
         });
       } else if ((e.key === 'Enter' || e.key === ' ') && cursor !== null) {
         e.preventDefault();
         onCell(cursor);
-      } else if (e.key === 'Escape') setSelected(null);
-      else if (e.key === 'z' || e.key === 'Z') undo();
+      } else if (e.key === 'Escape') {
+        setSelected(null);
+        setTool(null);
+      } else if (e.key === 'z' || e.key === 'Z') undo();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [screen, cursor, onCell, undo]);
 
-  // ------------------------------------------------------------ hint text
+  // ------------------------------------------------------------ hint
   let hint: string;
-  if (game.holding) hint = `Place your ${BUILDINGS[game.holding.b].name} on one of the glowing plots.`;
-  else if (selected) hint = `${BUILDINGS[selected.r].name} (+${BUILDINGS[selected.r].points}). Tap the glowing blocks again to build it.`;
-  else if (matches.length > 0 && piece) hint = 'Blocks are glowing! Tap them to combine, or keep laying blocks.';
-  else if (matches.length > 0) hint = 'No blocks left. Combine what you can, then tap Finish.';
-  else if (piece) hint = `Tap an empty plot (or drag your block) to lay your ${MATERIAL_INFO[piece].name.toLowerCase()}.`;
+  if (tool?.kind === 'swap')
+    hint =
+      tool.first === null
+        ? 'Swap: tap the first block.'
+        : 'Swap: now tap the block to swap it with.';
+  else if (tool?.kind === 'move')
+    hint =
+      tool.from === null
+        ? 'Move: tap the block to move.'
+        : 'Move: tap an empty plot to move it to.';
+  else if (game.holding)
+    hint = `Place your ${BUILDINGS[game.holding.b].name} on a glowing plot. Gold numbers mean a combo.`;
+  else if (selected)
+    hint = `${BUILDINGS[selected.r].name}: tap the glowing blocks again to build it.`;
+  else if (matches.length > 0 && piece)
+    hint = 'Blocks are glowing! Tap them to build, or keep laying blocks.';
+  else if (matches.length > 0)
+    hint = 'No blocks left. Build what you can, then tap Finish.';
+  else if (piece)
+    hint = `Tap a plot (or drag) to lay your ${MATERIAL_INFO[piece].name.toLowerCase()}.`;
+  else if (game.stash) hint = 'Take your block out of the stash to use it.';
   else hint = '';
 
-  // ------------------------------------------------------------ render board
-  const boardPx = cell * SIZE;
+  // ------------------------------------------------------------ board
   const selectedSet = new Set(selected?.cells ?? []);
   const allowed = new Set(game.holding?.cells ?? []);
+  const toolSource =
+    tool?.kind === 'swap'
+      ? tool.first
+      : tool?.kind === 'move'
+        ? tool.from
+        : null;
+  const linkedCells = new Set(score.links.flatMap((l) => [l.a, l.b]));
 
   const board = (
     <div
-      className={`board ${game.holding ? 'holding' : ''}`}
-      ref={boardRef}
-      style={{ width: boardPx, height: boardPx, ['--cell' as string]: `${cell}px` } as CSSProperties}
-      onPointerLeave={() => setHover(null)}
+      className="board-scene"
+      style={
+        {
+          ['--tilt' as string]: `${TILT}deg`,
+          ['--cell' as string]: `${cell}px`,
+        } as CSSProperties
+      }
     >
-      {game.board.map((c, i) => {
-        const { r, c: col } = rc(i);
-        const lit = litCells.has(i);
-        const sel = selectedSet.has(i);
-        const isAllowed = allowed.has(i);
-        const isMerging = merging?.cells.includes(i);
-        const center = cellCenter(i);
-        const mergeStyle = isMerging && merging ? ({ ['--dx' as string]: `${merging.cx - center.x}px`, ['--dy' as string]: `${merging.cy - center.y}px` } as CSSProperties) : undefined;
-        return (
-          <button
-            key={i}
-            className={[
-              'plot',
-              (r + col) % 2 ? 'alt' : '',
-              lit ? 'lit' : '',
-              sel ? 'sel' : '',
-              isAllowed ? 'allowed' : '',
-              hover === i ? 'hover' : '',
-              cursor === i ? 'kbd' : '',
-              shake === i ? 'shake' : '',
-            ].join(' ')}
-            style={{ left: col * cell, top: r * cell, width: cell, height: cell, zIndex: 1 + r * 2 } as CSSProperties}
-            data-i={i}
-            onPointerEnter={() => setHover(i)}
-            onClick={() => onCell(i)}
-            aria-label={`Row ${r + 1}, column ${col + 1}: ${c.k === 'empty' ? 'empty' : c.k === 'block' ? MATERIAL_INFO[c.m].name : BUILDINGS[c.b].name}`}
-          >
-            {c.k === 'block' && (
-              <div key={`b${i}`} className={`piece ${isMerging ? 'merging' : ''}`} style={mergeStyle}>
-                <Block m={c.m} className={lit ? 'glow' : ''} />
-              </div>
-            )}
-            {c.k === 'building' && (
-              <div key={`h${i}`} className="bld">
-                <BuildingArt b={c.b} />
-              </div>
-            )}
-            {c.k === 'empty' && hover === i && piece && !game.holding && (
-              <div className="piece ghost">
-                <Block m={piece} />
-              </div>
-            )}
-          </button>
-        );
-      })}
-      {selected && !merging && (
+      <div className="board-tilt">
         <div
-          className={`sel-label ${Math.min(...selected.cells.map((i) => rc(i).r)) === 0 ? 'below' : ''}`}
+          className="field"
           style={{
-            left: selected.cells.map((i) => cellCenter(i).x).reduce((a, b) => a + b, 0) / selected.cells.length,
-            top:
-              Math.min(...selected.cells.map((i) => rc(i).r)) === 0
-                ? (Math.max(...selected.cells.map((i) => rc(i).r)) + 1) * cell
-                : Math.min(...selected.cells.map((i) => rc(i).r)) * cell,
+            width: cell * SIZE + cell * 0.7,
+            height: cell * SIZE + cell * 0.7,
           }}
         >
-          {BUILDINGS[selected.r].name} <b>+{BUILDINGS[selected.r].points}</b> · tap again
+          {/* edge decor: trees and bushes standing up around the plot */}
+          {[
+            { k: 'tree', x: -0.55, y: -0.4, kind: 0 },
+            { k: 'tree', x: SIZE + 0.05, y: -0.25, kind: 2 },
+            { k: 'bush', x: -0.5, y: SIZE - 0.2, kind: 0 },
+            { k: 'tree', x: -0.75, y: 2.1, kind: 1 },
+            { k: 'bush', x: 1.6, y: -0.62, kind: 0 },
+          ].map((d, n) => (
+            <div
+              key={n}
+              className={`decor ${d.k}`}
+              style={{ left: (d.x + 0.35) * cell, top: (d.y + 0.35) * cell }}
+            >
+              <div className="stand">
+                {d.k === 'tree' ? <Tree kind={d.kind} /> : <Bush />}
+              </div>
+            </div>
+          ))}
+          <div
+            className={`board ${game.holding ? 'holding' : ''} ${tool ? 'tooling' : ''}`}
+            ref={boardRef}
+            style={{ width: cell * SIZE, height: cell * SIZE }}
+            onPointerLeave={() => setHover(null)}
+          >
+            {game.board.map((c, i) => {
+              const { r, c: col } = rc(i);
+              const isMerging = merging?.cells.includes(i);
+              const center = cellCenter(i);
+              const mergeStyle =
+                isMerging && merging
+                  ? ({
+                      ['--dx' as string]: `${merging.cx - center.x}px`,
+                      ['--dy' as string]: `${merging.cy - center.y}px`,
+                    } as CSSProperties)
+                  : undefined;
+              const toolTarget =
+                !!tool &&
+                ((tool.kind === 'swap' && c.k === 'block') ||
+                  (tool.kind === 'move' &&
+                    (tool.from === null ? c.k === 'block' : c.k === 'empty')));
+              return (
+                <button
+                  key={i}
+                  data-i={i}
+                  className={[
+                    'plot',
+                    (r + col) % 2 ? 'alt' : '',
+                    litCells.has(i) ? 'lit' : '',
+                    selectedSet.has(i) ? 'sel' : '',
+                    allowed.has(i) ? 'allowed' : '',
+                    hover === i ? 'hover' : '',
+                    cursor === i ? 'kbd' : '',
+                    shake === i ? 'shake' : '',
+                    toolTarget ? 'target' : '',
+                    toolSource === i ? 'source' : '',
+                  ].join(' ')}
+                  style={{
+                    left: col * cell,
+                    top: r * cell,
+                    width: cell,
+                    height: cell,
+                  }}
+                  onPointerEnter={() => setHover(i)}
+                  onClick={() => onCell(i)}
+                  aria-label={`Row ${r + 1}, column ${col + 1}: ${c.k === 'empty' ? 'empty' : c.k === 'block' ? MATERIAL_INFO[c.m].name : BUILDINGS[c.b].name}`}
+                >
+                  {c.k === 'block' && (
+                    <div
+                      className={`piece ${isMerging ? 'merging' : ''}`}
+                      style={mergeStyle}
+                    >
+                      <div className="stand">
+                        <div
+                          className={`sprite drop ${litCells.has(i) ? 'glow' : ''}`}
+                        >
+                          <Pile m={c.m} seed={i * 7 + c.m.length} />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                  {c.k === 'building' && (
+                    <div className="piece">
+                      <div className="stand tall">
+                        <div
+                          className={`sprite pop ${linkedCells.has(i) ? 'linked' : ''}`}
+                        >
+                          <BuildingArt b={c.b} />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                  {c.k === 'empty' &&
+                    hover === i &&
+                    piece &&
+                    !game.holding &&
+                    !tool && (
+                      <div className="piece">
+                        <div className="stand">
+                          <div className="sprite ghost">
+                            <Pile m={piece} seed={i * 7 + piece.length} />
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                </button>
+              );
+            })}
+            {score.links.map((l, n) => {
+              const a = cellCenter(l.a);
+              const b = cellCenter(l.b);
+              const horizontal = a.y === b.y;
+              return (
+                <div
+                  key={`${l.a}-${l.b}-${n}`}
+                  className="link"
+                  style={{
+                    left: Math.min(a.x, b.x) - (horizontal ? 0 : 5),
+                    top: Math.min(a.y, b.y) - (horizontal ? 5 : 0),
+                    width: horizontal ? cell : 10,
+                    height: horizontal ? 10 : cell,
+                  }}
+                >
+                  <span className="link-pts">+{l.bonus}</span>
+                </div>
+              );
+            })}
+          </div>
         </div>
-      )}
-      {floaters.map((f) => (
-        <div key={f.id} className="floater" style={{ left: f.x, top: f.y }}>
-          {f.text}
-        </div>
-      ))}
+      </div>
     </div>
   );
 
   // ------------------------------------------------------------ side panel
   const progress = target ? Math.min(1, score.total / target) : 0;
+  const stashOn = canStash(game);
+  const anyTools =
+    stashOn ||
+    game.charges.swap > 0 ||
+    game.charges.move > 0 ||
+    game.charges.toss > 0;
+  const toolBuildings = game.config.recipes.filter((r) => BUILDINGS[r].ability);
+
   const side = (
     <aside className="side">
       <div className="panel score-panel">
@@ -586,22 +953,31 @@ export function App() {
         <div className="score" key={score.total}>
           {shownScore}
         </div>
+        {score.combo > 0 && (
+          <div className="sub combo-sub">♥ {score.combo} from combos</div>
+        )}
         {target ? (
           <>
             <div className="bar">
-              <div className="bar-fill" style={{ width: `${progress * 100}%` }} />
+              <div
+                className="bar-fill"
+                style={{ width: `${progress * 100}%` }}
+              />
             </div>
             <div className="sub">
-              {score.total} / {target} to clear
+              {score.total} / {target} to finish the village
             </div>
           </>
         ) : (
           <div className="sub">
-            {daily?.best != null ? `Today's best: ${daily.best}` : 'Highest score wins today'}
-            {daily?.rank != null && daily.players > 0 ? ` · #${daily.rank} of ${daily.players}` : ''}
+            {daily?.best != null
+              ? `Today's best: ${daily.best}`
+              : 'Highest score wins today'}
+            {daily?.rank != null && daily.players > 0
+              ? ` · #${daily.rank} of ${daily.players}`
+              : ''}
           </div>
         )}
-        {score.variety > 0 && <div className="sub small">incl. +{score.variety} neighbour bonus</div>}
       </div>
 
       <div className="panel current-panel">
@@ -615,32 +991,123 @@ export function App() {
           </>
         ) : piece ? (
           <>
-            <div className="label">Your block</div>
+            <div className="label">In your hand</div>
             <div
               className={`current-block ${dragging ? 'lifted' : ''}`}
-              key={game.pieceIndex}
+              key={`${game.pieceIndex}-${game.hand ?? ''}`}
               onPointerDown={startDrag}
-              title="Tap a plot, or drag this block onto one"
+              title="Tap a plot, or drag this onto one"
             >
-              <Block m={piece} />
+              <Pile m={piece} seed={game.pieceIndex * 13} />
             </div>
             <div className="current-name">{MATERIAL_INFO[piece].name}</div>
           </>
         ) : (
           <>
             <div className="label">No blocks left</div>
-            {game.status === 'playing' && (
-              <button className="btn primary" onClick={() => doMove({ t: 'finish' })}>
+            {game.status === 'playing' && !game.stash && (
+              <button
+                className="btn primary"
+                onClick={() => doMove({ t: 'finish' })}
+              >
                 Finish
               </button>
             )}
           </>
         )}
-        {left !== null && <div className="sub">{left} blocks left</div>}
+        <div className="sub">
+          {left !== null && `${left} blocks left`}
+          {next && (
+            <span className="peek">
+              {' '}
+              · Next: <Chip m={next} size={14} /> {MATERIAL_INFO[next].name}
+            </span>
+          )}
+        </div>
         {game.status === 'playing' && (
-          <button className="btn tiny undo-btn" onClick={undo} disabled={!canUndo} title="Undo your last move (Z)">
-            Undo {undosLeft > 0 ? '(1 left)' : '(used)'}
+          <button
+            className="btn tiny undo-btn"
+            onClick={undo}
+            disabled={!canUndo}
+            title="Undo your last move (Z)"
+          >
+            Undo ({undosLeft} left)
           </button>
+        )}
+      </div>
+
+      <div className="panel tools-panel">
+        <div className="label">Special actions</div>
+        {anyTools ? (
+          <div className="tools">
+            {stashOn && (
+              <button
+                className="tool"
+                onClick={doStash}
+                disabled={!!game.holding || (!piece && !game.stash)}
+                title={ABILITY_INFO.stash.desc}
+              >
+                <span className="stash-slot">
+                  {game.stash ? (
+                    <Chip m={game.stash} size={22} />
+                  ) : (
+                    <span className="empty-slot" />
+                  )}
+                </span>
+                {game.stash
+                  ? piece
+                    ? 'Swap with stash'
+                    : 'Take out'
+                  : 'Stash block'}
+              </button>
+            )}
+            {game.charges.swap > 0 && (
+              <button
+                className={`tool ${tool?.kind === 'swap' ? 'on' : ''}`}
+                onClick={() =>
+                  setTool(
+                    tool?.kind === 'swap' ? null : { kind: 'swap', first: null }
+                  )
+                }
+                disabled={!!game.holding}
+              >
+                ⇄ Swap ×{game.charges.swap}
+              </button>
+            )}
+            {game.charges.move > 0 && (
+              <button
+                className={`tool ${tool?.kind === 'move' ? 'on' : ''}`}
+                onClick={() =>
+                  setTool(
+                    tool?.kind === 'move' ? null : { kind: 'move', from: null }
+                  )
+                }
+                disabled={!!game.holding}
+              >
+                ➜ Move ×{game.charges.move}
+              </button>
+            )}
+            {game.charges.toss > 0 && (
+              <button
+                className="tool"
+                onClick={doToss}
+                disabled={!!game.holding || !piece}
+              >
+                ✕ Toss ×{game.charges.toss}
+              </button>
+            )}
+            {tool && (
+              <button className="tool cancel" onClick={() => setTool(null)}>
+                Cancel
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="sub">
+            {toolBuildings.length > 0
+              ? `Build ${toolBuildings.map((r) => `${BUILDINGS[r].name} (${ABILITY_INFO[BUILDINGS[r].ability!].name})`).join(', ')} to unlock.`
+              : 'None today.'}
+          </div>
         )}
       </div>
 
@@ -648,7 +1115,12 @@ export function App() {
         <div className="label">Today's buildings</div>
         <div className="recipes">
           {game.config.recipes.map((r) => (
-            <RecipeCard key={r} r={r} ready={readyRecipes.has(r)} />
+            <RecipeCard
+              key={r}
+              r={r}
+              ready={readyRecipes.has(r)}
+              today={game.config.recipes}
+            />
           ))}
         </div>
       </div>
@@ -660,34 +1132,65 @@ export function App() {
     <div className="overlay start">
       <div className="card">
         <div className="hero">
-          {(['hearth', 'windmill', 'conservatory'] as BuildingId[]).map((b, i) => (
-            <div key={b} className="hero-bld" style={{ animationDelay: `${i * 120}ms` }}>
+          {(['farmhouse', 'windmill', 'barn'] as BuildingId[]).map((b, i) => (
+            <div
+              key={b}
+              className="hero-bld"
+              style={{ animationDelay: `${i * 120}ms` }}
+            >
               <BuildingArt b={b} />
             </div>
           ))}
         </div>
         <h1 className="logo">buildr</h1>
-        <p className="tagline">Lay blocks. Spot the patterns. Raise a village.</p>
+        <p className="tagline">
+          Raise a little countryside village, one block at a time.
+        </p>
         <div className="howto">
           <div>
-            <Block m="brick" className="mini" /> Tap a plot to lay the block you're given. You only see one at a time.
+            <span className="howto-ico">
+              <Pile m="straw" seed={3} />
+            </span>
+            Lay the material in your hand on the field. You only see one at a
+            time.
           </div>
           <div>
-            <span className="glow-dot" /> Blocks glow when they match a building. Tap them, then tap again to build.
+            <span className="glow-dot" />
+            Blocks glow when they match a building. Tap them, then tap again to
+            build it.
           </div>
           <div>
-            <span className="pts-dot">+</span> Place the building on a glowing plot. Different neighbours earn bonus points.
+            <span className="howto-ico">
+              <BuildingArt b="barn" />
+            </span>
+            Put buildings side by side for combos, like a Farmhouse next to a
+            Barn.
+          </div>
+          <div>
+            <span className="pts-dot">⇄</span>
+            Some buildings unlock special actions: swap, move, stash, toss,
+            peek.
           </div>
         </div>
         <button className="btn primary big" onClick={() => start(dailyCfg)}>
           Daily village
-          <span className="btn-sub">{prettyDate(today)} · same blocks for everyone · highest score wins</span>
+          <span className="btn-sub">
+            {prettyDate(today)} · same blocks for everyone · highest score wins
+          </span>
         </button>
-        <button className="btn big" onClick={() => start(normalConfig((Math.random() * 2 ** 32) >>> 0))}>
+        <button
+          className="btn big"
+          onClick={() => start(normalConfig(newSeed()))}
+        >
           Normal
-          <span className="btn-sub">Keep building until you reach {normalConfig(0).target} points</span>
+          <span className="btn-sub">
+            Keep building until your village reaches {normalConfig(0).target}{' '}
+            points
+          </span>
         </button>
-        {daily?.best != null && <div className="sub center">Your best today: {daily.best}</div>}
+        {daily?.best != null && (
+          <div className="sub center">Your best today: {daily.best}</div>
+        )}
       </div>
     </div>
   );
@@ -698,38 +1201,70 @@ export function App() {
     endCard = (
       <div className="overlay end">
         <div className="card">
-          <h2>{isDaily ? 'Village complete' : won ? 'Village cleared!' : 'Out of room'}</h2>
+          <h2>
+            {isDaily
+              ? 'Village complete'
+              : won
+                ? 'Village finished!'
+                : 'Out of room'}
+          </h2>
           <div className="final">{score.total}</div>
-          <div className="sub center">points</div>
+          <div className="sub center">
+            points{score.combo > 0 ? ` · ${score.combo} from combos` : ''}
+          </div>
           {isDaily && result && (
             <>
               <div className="sub center">
-                {result.improved ? 'New best for today!' : `Your best today: ${result.best}`}
-                {result.rank != null && result.players > 0 ? ` · #${result.rank} of ${result.players}` : ''}
+                {result.improved
+                  ? 'New best for today!'
+                  : `Your best today: ${result.best}`}
+                {result.rank != null && result.players > 0
+                  ? ` · #${result.rank} of ${result.players}`
+                  : ''}
               </div>
               {result.top.length > 0 && !result.local && (
                 <ol className="leaders">
                   {result.top.slice(0, 5).map((row) => (
-                    <li key={row.name} className={row.name === result.username ? 'me' : ''}>
+                    <li
+                      key={row.name}
+                      className={row.name === result.username ? 'me' : ''}
+                    >
                       <span>u/{row.name}</span>
                       <b>{row.score}</b>
                     </li>
                   ))}
                 </ol>
               )}
-              {result.local && <div className="sub center small">Playing offline: scores are saved on this device only.</div>}
+              {result.local && (
+                <div className="sub center small">
+                  Playing offline: scores are saved on this device only.
+                </div>
+              )}
             </>
           )}
-          {!isDaily && !won && <div className="sub center">The plot filled up before you reached {target}.</div>}
+          {!isDaily && !won && (
+            <div className="sub center">
+              The field filled up before you reached {target}.
+            </div>
+          )}
           <div className="row">
-            <button className="btn primary" onClick={() => start(isDaily ? dailyCfg : normalConfig((Math.random() * 2 ** 32) >>> 0))}>
+            <button
+              className="btn primary"
+              onClick={() =>
+                start(isDaily ? dailyCfg : normalConfig(newSeed()))
+              }
+            >
               {isDaily ? 'Try again' : 'Play again'}
             </button>
             <button className="btn" onClick={() => setScreen('start')}>
               Menu
             </button>
           </div>
-          {isDaily && <div className="sub center small">Attempts today: {attempts}. Same blocks every try, so plan ahead!</div>}
+          {isDaily && (
+            <div className="sub center small">
+              Attempts today: {attempts}. Same blocks every try, so plan ahead!
+            </div>
+          )}
         </div>
       </div>
     );
@@ -737,14 +1272,26 @@ export function App() {
 
   return (
     <div className={`app ${wide ? 'wide' : 'narrow'}`}>
+      <Scenery />
       <header className="topbar">
         <button className="logo small" onClick={() => setScreen('start')}>
           buildr
         </button>
-        <span className="mode-tag">{screen === 'play' ? (isDaily ? `Daily · ${prettyDate(today)}` : 'Normal') : ''}</span>
+        <span className="mode-tag">
+          {screen === 'play'
+            ? isDaily
+              ? `Daily · ${prettyDate(today)}`
+              : 'Normal'
+            : ''}
+        </span>
         <div className="top-actions">
           {screen === 'play' && game.status === 'playing' && (
-            <button className="btn tiny" onClick={() => start(isDaily ? dailyCfg : normalConfig((Math.random() * 2 ** 32) >>> 0))}>
+            <button
+              className="btn tiny"
+              onClick={() =>
+                start(isDaily ? dailyCfg : normalConfig(newSeed()))
+              }
+            >
               Restart
             </button>
           )}
@@ -754,7 +1301,7 @@ export function App() {
 
       <main className="stage">
         <div className="board-col">
-          <div className="plot-frame">{board}</div>
+          {board}
           <p className="hint" aria-live="polite">
             {hint}
           </p>
@@ -762,15 +1309,44 @@ export function App() {
         {side}
       </main>
 
+      <div className="fx-layer" aria-hidden="true">
+        {labels.map((l, n) => (
+          <div
+            key={n}
+            className={`float-label ${game.holding ? 'gain' : ''} ${l.hot ? 'hot' : ''}`}
+            style={{ left: l.x, top: l.y }}
+          >
+            {l.text}
+          </div>
+        ))}
+        {fx.map((f) => (
+          <div
+            key={f.id}
+            className={`floater ${f.big ? 'big' : ''}`}
+            style={{ left: f.x, top: f.y }}
+          >
+            {f.text}
+          </div>
+        ))}
+      </div>
+
       {game.holding && (
-        <div className="held" ref={heldRef} style={{ width: cell * 1.1, height: cell * 1.375 }}>
+        <div
+          className="held"
+          ref={heldRef}
+          style={{ width: cell * 1.25, height: cell * 1.25 }}
+        >
           <BuildingArt b={game.holding.b} />
         </div>
       )}
 
       {dragging && (
-        <div className="held dragged" ref={dragRef} style={{ width: cell * 0.95, height: cell * 0.95 }}>
-          <Block m={dragging} />
+        <div
+          className="held dragged"
+          ref={dragRef}
+          style={{ width: cell, height: cell }}
+        >
+          <Pile m={dragging} seed={game.pieceIndex * 13} />
         </div>
       )}
 
@@ -779,5 +1355,3 @@ export function App() {
     </div>
   );
 }
-
-export type { Material };

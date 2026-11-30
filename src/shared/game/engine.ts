@@ -4,6 +4,8 @@
  */
 import {
   BUILDINGS,
+  COMBOS,
+  comboBonus,
   patternCells,
   recipeSize,
   ALL_BUILDINGS,
@@ -38,12 +40,23 @@ export interface Holding {
   cells: number[];
 }
 
+export interface Charges {
+  swap: number;
+  move: number;
+  toss: number;
+}
+
 export type Status = 'playing' | 'won' | 'over';
 
 export interface State {
   config: Config;
   board: Cell[];
+  /** Index of the next block to deal from the day's sequence. */
   pieceIndex: number;
+  /** A block taken back out of the stash; used before the next dealt block. */
+  hand: Material | null;
+  stash: Material | null;
+  charges: Charges;
   holding: Holding | null;
   status: Status;
 }
@@ -52,7 +65,11 @@ export type Move =
   | { t: 'place'; c: number }
   | { t: 'combine'; r: BuildingId; cells: number[] }
   | { t: 'build'; c: number }
-  | { t: 'finish' };
+  | { t: 'finish' }
+  | { t: 'stash' }
+  | { t: 'toss' }
+  | { t: 'swap'; a: number; b: number }
+  | { t: 'move'; from: number; to: number };
 
 export interface Match {
   r: BuildingId;
@@ -71,29 +88,63 @@ export function dateKey(d: Date = new Date()): string {
 }
 
 /** Always available, every day. */
-export const CORE_RECIPES: readonly BuildingId[] = ['workshop', 'hearth'];
+export const CORE_RECIPES: readonly BuildingId[] = ['hearth', 'workshop'];
 
 /**
- * Today's recipes = the core set + two that rotate daily:
- * one more 3-block building and one 4-block building.
+ * Today's six buildings = the two core ones + four that rotate daily, chosen so
+ * that the day always has: a combo pair, a building with a special action, and
+ * at least one 4-block building.
  */
 export function pickRecipes(seed: number): BuildingId[] {
   const rand = mulberry32(mixSeed(seed, 9999));
-  const pool = (n: number) =>
+  const chosen: BuildingId[] = [...CORE_RECIPES];
+  const free = (b: BuildingId) => !chosen.includes(b);
+
+  const pair = shuffle(
+    COMBOS.filter(([a, b]) => free(a) && free(b)),
+    rand
+  )[0]!;
+  chosen.push(pair[0], pair[1]);
+
+  const special = shuffle(
+    ALL_BUILDINGS.filter(
+      (b) => free(b) && BUILDINGS[b].ability && BUILDINGS[b].ability !== 'swap'
+    ),
+    rand
+  )[0];
+  if (special) chosen.push(special);
+
+  const needBig = !chosen.some((b) => recipeSize(b) === 4);
+  const fits = (b: BuildingId) => free(b) && (!needBig || recipeSize(b) === 4);
+  const linked = (b: BuildingId) => chosen.some((c) => comboBonus(b, c) > 0);
+  const last =
     shuffle(
-      ALL_BUILDINGS.filter((b) => recipeSize(b) === n && !CORE_RECIPES.includes(b)),
+      ALL_BUILDINGS.filter((b) => fits(b) && linked(b)),
       rand
-    );
-  return [...CORE_RECIPES, pool(3)[0]!, pool(4)[0]!];
+    )[0] ?? shuffle(ALL_BUILDINGS.filter(fits), rand)[0]!;
+  chosen.push(last);
+  return chosen;
 }
 
 export function dailyConfig(key: string): Config {
   const seed = hashString(`buildr:${key}`);
-  return { mode: 'daily', seed, recipes: pickRecipes(seed), pieceLimit: DAILY_PIECES, target: null };
+  return {
+    mode: 'daily',
+    seed,
+    recipes: pickRecipes(seed),
+    pieceLimit: DAILY_PIECES,
+    target: null,
+  };
 }
 
 export function normalConfig(seed: number): Config {
-  return { mode: 'normal', seed: seed >>> 0, recipes: pickRecipes(seed >>> 0), pieceLimit: null, target: NORMAL_TARGET };
+  return {
+    mode: 'normal',
+    seed: seed >>> 0,
+    recipes: pickRecipes(seed >>> 0),
+    pieceLimit: null,
+    target: NORMAL_TARGET,
+  };
 }
 
 // ---------------------------------------------------------------- pieces
@@ -117,15 +168,45 @@ export function pieceAt(config: Config, index: number): Material {
   return shuffled[index % bag.length]!;
 }
 
-export function currentPiece(state: State): Material | null {
+function dealt(state: State, index: number): Material | null {
   const { pieceLimit } = state.config;
-  if (pieceLimit !== null && state.pieceIndex >= pieceLimit) return null;
-  return pieceAt(state.config, state.pieceIndex);
+  if (pieceLimit !== null && index >= pieceLimit) return null;
+  return pieceAt(state.config, index);
+}
+
+/** The block in your hand right now (or null when the day's blocks are used up). */
+export function currentPiece(state: State): Material | null {
+  return state.hand ?? dealt(state, state.pieceIndex);
+}
+
+/** The block after the current one. Only shown to players who built a Lookout. */
+export function nextPiece(state: State): Material | null {
+  return state.hand
+    ? dealt(state, state.pieceIndex)
+    : dealt(state, state.pieceIndex + 1);
 }
 
 export function piecesLeft(state: State): number | null {
   const { pieceLimit } = state.config;
-  return pieceLimit === null ? null : Math.max(0, pieceLimit - state.pieceIndex);
+  if (pieceLimit === null) return null;
+  return Math.max(0, pieceLimit - state.pieceIndex) + (state.hand ? 1 : 0);
+}
+
+export function hasBuilding(board: readonly Cell[], id: BuildingId): boolean {
+  return board.some((c) => c.k === 'building' && c.b === id);
+}
+
+export function countBuilding(board: readonly Cell[], id: BuildingId): number {
+  return board.filter((c) => c.k === 'building' && c.b === id).length;
+}
+
+export const canStash = (s: State) => hasBuilding(s.board, 'storehouse');
+export const canPeek = (s: State) => hasBuilding(s.board, 'lookout');
+
+function consumeCurrent(state: State): State {
+  return state.hand
+    ? { ...state, hand: null }
+    : { ...state, pieceIndex: state.pieceIndex + 1 };
 }
 
 // ---------------------------------------------------------------- matching
@@ -166,7 +247,10 @@ export function orientations(id: BuildingId): Shape[] {
   return out;
 }
 
-export function findMatches(board: readonly Cell[], recipes: readonly BuildingId[]): Match[] {
+export function findMatches(
+  board: readonly Cell[],
+  recipes: readonly BuildingId[]
+): Match[] {
   const out: Match[] = [];
   const seen = new Set<string>();
   for (const r of recipes) {
@@ -201,30 +285,45 @@ export function findMatches(board: readonly Cell[], recipes: readonly BuildingId
 
 // ---------------------------------------------------------------- scoring
 
+export interface ComboLink {
+  a: number;
+  b: number;
+  bonus: number;
+}
+
 export interface ScoreBreakdown {
   total: number;
   base: number;
-  /** +1 for every pair of neighbouring buildings of different types. */
-  variety: number;
+  /** Points from buildings that combo with their neighbours. */
+  combo: number;
+  links: ComboLink[];
 }
 
 export function scoreBoard(board: readonly Cell[]): ScoreBreakdown {
   let base = 0;
-  let variety = 0;
+  let combo = 0;
+  const links: ComboLink[] = [];
   for (let i = 0; i < CELLS; i++) {
     const cell = board[i]!;
     if (cell.k !== 'building') continue;
     base += BUILDINGS[cell.b].points;
     const r = Math.floor(i / SIZE);
     const c = i % SIZE;
-    // count each pair once: look right and down only
-    const right = c + 1 < SIZE ? board[i + 1] : undefined;
-    const down = r + 1 < SIZE ? board[i + SIZE] : undefined;
-    for (const n of [right, down]) {
-      if (n && n.k === 'building' && n.b !== cell.b) variety += 1;
+    // each neighbouring pair once: look right and down only
+    const neighbours: number[] = [];
+    if (c + 1 < SIZE) neighbours.push(i + 1);
+    if (r + 1 < SIZE) neighbours.push(i + SIZE);
+    for (const j of neighbours) {
+      const n = board[j]!;
+      if (n.k !== 'building') continue;
+      const bonus = comboBonus(cell.b, n.b);
+      if (bonus > 0) {
+        combo += bonus;
+        links.push({ a: i, b: j, bonus });
+      }
     }
   }
-  return { total: base + variety, base, variety };
+  return { total: base + combo, base, combo, links };
 }
 
 // ---------------------------------------------------------------- state machine
@@ -234,6 +333,9 @@ export function newGame(config: Config): State {
     config,
     board: Array.from({ length: CELLS }, () => ({ k: 'empty' }) as Cell),
     pieceIndex: 0,
+    hand: null,
+    stash: null,
+    charges: { swap: 0, move: 0, toss: 0 },
     holding: null,
     status: 'playing',
   };
@@ -252,49 +354,129 @@ function settle(state: State): State {
     return { ...state, status: 'won' };
   }
   if (state.holding) return state;
-  const matches = findMatches(state.board, state.config.recipes);
-  if (matches.length > 0) return state;
+  if (findMatches(state.board, state.config.recipes).length > 0) return state;
   const piece = currentPiece(state);
-  if (piece === null) return { ...state, status: 'over' }; // out of blocks
-  if (!state.board.some((c) => c.k === 'empty')) return { ...state, status: 'over' }; // stuck
-  return state;
+  if (piece === null) {
+    // out of blocks, unless one is still waiting in the stash
+    return state.stash !== null ? state : { ...state, status: 'over' };
+  }
+  if (state.board.some((c) => c.k === 'empty')) return state;
+  // plot is full: only a special action can save you
+  const rescue =
+    state.charges.toss > 0 ||
+    state.charges.swap > 0 ||
+    (canStash(state) && state.stash === null);
+  return rescue ? state : { ...state, status: 'over' };
+}
+
+function requireFree(state: State) {
+  if (state.holding) fail('place your building first');
+}
+
+function block(state: State, i: number): Material {
+  const cell = state.board[i];
+  if (!cell || cell.k !== 'block') fail('not a block');
+  return cell.m;
 }
 
 export function apply(state: State, move: Move): State {
   if (state.status !== 'playing') fail('game is over');
   switch (move.t) {
     case 'place': {
-      if (state.holding) fail('place your building first');
+      requireFree(state);
       const piece = currentPiece(state);
       if (piece === null) fail('no blocks left');
       const cell = state.board[move.c];
       if (!cell || cell.k !== 'empty') fail('cell is not empty');
       const board = state.board.slice();
       board[move.c] = { k: 'block', m: piece };
-      return settle({ ...state, board, pieceIndex: state.pieceIndex + 1 });
+      return settle({ ...consumeCurrent(state), board });
     }
     case 'combine': {
-      if (state.holding) fail('already holding a building');
-      const want = move.cells.slice().sort((a, b) => a - b).join(',');
+      requireFree(state);
+      const want = move.cells
+        .slice()
+        .sort((a, b) => a - b)
+        .join(',');
       const ok = findMatches(state.board, state.config.recipes).some(
         (m) => m.r === move.r && m.cells.join(',') === want
       );
       if (!ok) fail('not a valid recipe');
       const board = state.board.slice();
       for (const i of move.cells) board[i] = { k: 'empty' };
-      return settle({ ...state, board, holding: { b: move.r, cells: move.cells.slice() } });
+      return settle({
+        ...state,
+        board,
+        holding: { b: move.r, cells: move.cells.slice() },
+      });
     }
     case 'build': {
       if (!state.holding) fail('nothing to build');
-      if (!state.holding.cells.includes(move.c)) fail('build on one of the freed cells');
+      if (!state.holding.cells.includes(move.c))
+        fail('build on one of the freed cells');
+      const b = state.holding.b;
       const board = state.board.slice();
-      board[move.c] = { k: 'building', b: state.holding.b };
-      return settle({ ...state, board, holding: null });
+      board[move.c] = { k: 'building', b };
+      const charges = { ...state.charges };
+      const ability = BUILDINGS[b].ability;
+      if (ability === 'swap' || ability === 'move' || ability === 'toss')
+        charges[ability] += 1;
+      return settle({ ...state, board, charges, holding: null });
     }
     case 'finish': {
-      if (state.holding) fail('place your building first');
+      requireFree(state);
       if (currentPiece(state) !== null) fail('blocks remain');
       return { ...state, status: 'over' };
+    }
+    case 'stash': {
+      requireFree(state);
+      if (!canStash(state)) fail('build a Storehouse first');
+      const cur = currentPiece(state);
+      if (cur === null) {
+        if (state.stash === null) fail('nothing to take out');
+        return settle({ ...state, hand: state.stash, stash: null });
+      }
+      const after = consumeCurrent(state);
+      return settle({ ...after, stash: cur, hand: state.stash ?? after.hand });
+    }
+    case 'toss': {
+      requireFree(state);
+      if (state.charges.toss < 1) fail('no tosses left');
+      if (currentPiece(state) === null) fail('nothing to toss');
+      return settle({
+        ...consumeCurrent(state),
+        charges: { ...state.charges, toss: state.charges.toss - 1 },
+      });
+    }
+    case 'swap': {
+      requireFree(state);
+      if (state.charges.swap < 1) fail('no swaps left');
+      if (move.a === move.b) fail('pick two different blocks');
+      const ma = block(state, move.a);
+      const mb = block(state, move.b);
+      const board = state.board.slice();
+      board[move.a] = { k: 'block', m: mb };
+      board[move.b] = { k: 'block', m: ma };
+      return settle({
+        ...state,
+        board,
+        charges: { ...state.charges, swap: state.charges.swap - 1 },
+      });
+    }
+    case 'move': {
+      requireFree(state);
+      if (state.charges.move < 1) fail('no moves left');
+      const m = block(state, move.from);
+      const to = state.board[move.to];
+      if (!to || to.k !== 'empty') fail('move to an empty plot');
+      const board = state.board.slice();
+      board[move.from] = { k: 'empty' };
+      board[move.to] = { k: 'block', m };
+      return settle({
+        ...state,
+        board,
+        charges: { ...state.charges, move: state.charges.move - 1 },
+      });
     }
   }
 }

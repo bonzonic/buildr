@@ -6,7 +6,7 @@ import reactHooks from 'eslint-plugin-react-hooks';
 import reactRefresh from 'eslint-plugin-react-refresh';
 
 export default defineConfig([
-  { ignores: ['**/*.test.ts', 'vite.local.config.ts'] },
+  { ignores: ['**/*.test.ts', '**/*.test-helpers.ts', 'vite.local.config.ts'] },
   tseslint.configs.recommended,
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],

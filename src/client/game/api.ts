@@ -49,7 +49,11 @@ export async function fetchDaily(date: string): Promise<WithSource<DailyInfo>> {
   return { ...localInfo(date), local: true };
 }
 
-export async function submitDaily(date: string, moves: Move[], score: number): Promise<WithSource<SubmitResponse>> {
+export async function submitDaily(
+  date: string,
+  moves: Move[],
+  score: number
+): Promise<WithSource<SubmitResponse>> {
   const data = await getJson<SubmitResponse>('/api/daily/submit', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

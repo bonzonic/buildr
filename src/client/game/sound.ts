@@ -23,7 +23,10 @@ class Sfx {
   private ensure(): AudioContext | null {
     if (this.muted) return null;
     if (!this.ctx) {
-      const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      const Ctor =
+        window.AudioContext ??
+        (window as unknown as { webkitAudioContext?: typeof AudioContext })
+          .webkitAudioContext;
       if (!Ctor) return null;
       this.ctx = new Ctor();
       this.master = this.ctx.createGain();
@@ -56,7 +59,16 @@ class Sfx {
     else if (!this.muted) void this.ctx.resume();
   }
 
-  private tone(freq: number, dur: number, opts: { type?: OscillatorType; gain?: number; at?: number; to?: number } = {}) {
+  private tone(
+    freq: number,
+    dur: number,
+    opts: {
+      type?: OscillatorType;
+      gain?: number;
+      at?: number;
+      to?: number;
+    } = {}
+  ) {
     const ctx = this.ensure();
     if (!ctx || !this.master) return;
     const t = ctx.currentTime + (opts.at ?? 0);
@@ -74,7 +86,17 @@ class Sfx {
     osc.stop(t + dur + 0.02);
   }
 
-  private noise(dur: number, opts: { freq?: number; q?: number; gain?: number; at?: number; type?: BiquadFilterType; sweepTo?: number } = {}) {
+  private noise(
+    dur: number,
+    opts: {
+      freq?: number;
+      q?: number;
+      gain?: number;
+      at?: number;
+      type?: BiquadFilterType;
+      sweepTo?: number;
+    } = {}
+  ) {
     const ctx = this.ensure();
     if (!ctx || !this.master || !this.noiseBuf) return;
     const t = ctx.currentTime + (opts.at ?? 0);
@@ -83,7 +105,8 @@ class Sfx {
     const f = ctx.createBiquadFilter();
     f.type = opts.type ?? 'lowpass';
     f.frequency.setValueAtTime(opts.freq ?? 800, t);
-    if (opts.sweepTo) f.frequency.exponentialRampToValueAtTime(opts.sweepTo, t + dur);
+    if (opts.sweepTo)
+      f.frequency.exponentialRampToValueAtTime(opts.sweepTo, t + dur);
     f.Q.value = opts.q ?? 1;
     const g = ctx.createGain();
     const peak = opts.gain ?? 0.4;
@@ -116,7 +139,13 @@ class Sfx {
         this.noise(0.05, { freq: 5000, gain: 0.12, type: 'highpass' });
         break;
       case 'straw':
-        this.noise(0.18, { freq: 3000, gain: 0.3, type: 'bandpass', q: 0.7, sweepTo: 1200 });
+        this.noise(0.18, {
+          freq: 3000,
+          gain: 0.3,
+          type: 'bandpass',
+          q: 0.7,
+          sweepTo: 1200,
+        });
         break;
     }
   }
@@ -132,8 +161,16 @@ class Sfx {
   }
 
   combine() {
-    this.noise(0.35, { freq: 400, gain: 0.25, type: 'bandpass', q: 1.5, sweepTo: 3000 });
-    [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => this.tone(f, 0.22, { gain: 0.16, at: 0.05 + i * 0.06 }));
+    this.noise(0.35, {
+      freq: 400,
+      gain: 0.25,
+      type: 'bandpass',
+      q: 1.5,
+      sweepTo: 3000,
+    });
+    [523.25, 659.25, 783.99, 1046.5].forEach((f, i) =>
+      this.tone(f, 0.22, { gain: 0.16, at: 0.05 + i * 0.06 })
+    );
   }
 
   build() {
@@ -142,8 +179,45 @@ class Sfx {
     this.tone(1568, 0.3, { gain: 0.08, at: 0.12 });
   }
 
+  /** Neighbouring buildings combo: bright sparkle. */
+  combo() {
+    [1046.5, 1318.5, 1568, 2093].forEach((f, i) =>
+      this.tone(f, 0.25, { type: 'sine', gain: 0.12, at: i * 0.07 })
+    );
+    this.tone(523.25, 0.5, { type: 'triangle', gain: 0.1 });
+  }
+
+  swap() {
+    this.noise(0.12, { freq: 1800, gain: 0.2, type: 'bandpass', q: 2 });
+    this.tone(440, 0.1, { type: 'triangle', gain: 0.15, to: 660 });
+    this.tone(660, 0.1, { type: 'triangle', gain: 0.15, to: 440, at: 0.1 });
+  }
+
+  toss() {
+    this.noise(0.3, {
+      freq: 3000,
+      gain: 0.25,
+      type: 'bandpass',
+      q: 1,
+      sweepTo: 300,
+    });
+    this.tone(300, 0.25, { type: 'sine', gain: 0.15, to: 120 });
+  }
+
+  stash() {
+    this.tone(392, 0.12, { type: 'triangle', gain: 0.16 });
+    this.tone(587.33, 0.16, { type: 'triangle', gain: 0.14, at: 0.08 });
+    this.noise(0.08, { freq: 900, gain: 0.15 });
+  }
+
   undo() {
-    this.noise(0.25, { freq: 2500, gain: 0.2, type: 'bandpass', q: 1.2, sweepTo: 500 });
+    this.noise(0.25, {
+      freq: 2500,
+      gain: 0.2,
+      type: 'bandpass',
+      q: 1.2,
+      sweepTo: 500,
+    });
     this.tone(784, 0.15, { type: 'triangle', gain: 0.14, to: 523 });
   }
 
@@ -152,11 +226,15 @@ class Sfx {
   }
 
   win() {
-    [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => this.tone(f, 0.4, { type: 'triangle', gain: 0.18, at: i * 0.11 }));
+    [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) =>
+      this.tone(f, 0.4, { type: 'triangle', gain: 0.18, at: i * 0.11 })
+    );
   }
 
   over() {
-    [659.25, 587.33, 523.25].forEach((f, i) => this.tone(f, 0.35, { type: 'triangle', gain: 0.15, at: i * 0.14 }));
+    [659.25, 587.33, 523.25].forEach((f, i) =>
+      this.tone(f, 0.35, { type: 'triangle', gain: 0.15, at: i * 0.14 })
+    );
   }
 }
 
