@@ -1,0 +1,1130 @@
+:root {
+  --ink: #3a2a1a;
+  --ink-soft: #6b5640;
+  --parch: #f6ecd7;
+  --parch-2: #efe1c4;
+  --gold: #ffcf4d;
+  --gold-deep: #e0a21b;
+  --grass: #5d8f3c;
+  --grass-dark: #3f6d27;
+  --soil: #82603d;
+  --soil-2: #7a5937;
+  --night: #1e3236;
+  --font: ui-rounded, 'SF Pro Rounded', 'Nunito', 'Segoe UI', system-ui, -apple-system, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: var(--font);
+  color: var(--ink);
+  background:
+    radial-gradient(120% 80% at 50% 0%, #3d6a52 0%, #24413c 55%, #182b2c 100%) fixed;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+button {
+  font-family: inherit;
+  color: inherit;
+}
+
+/* ------------------------------------------------------------------ layout */
+
+.app {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.topbar {
+  height: 52px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 16px;
+  color: var(--parch);
+}
+
+.logo {
+  font-weight: 900;
+  letter-spacing: -0.04em;
+  margin: 0;
+  color: var(--gold);
+  text-shadow: 0 3px 0 #a8661a, 0 6px 14px rgba(0, 0, 0, 0.35);
+}
+
+.logo.small {
+  font-size: 26px;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  padding: 0;
+  color: var(--gold);
+}
+
+.mode-tag {
+  font-size: 14px;
+  opacity: 0.8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.top-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.icon-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 0;
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--parch);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.icon-btn:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 28px;
+  padding: 8px 16px 16px;
+}
+
+.app.narrow .stage {
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 0 12px 12px;
+  overflow-y: auto;
+}
+
+.board-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.hint {
+  margin: 0;
+  min-height: 1.3em;
+  color: var(--parch);
+  font-size: 15px;
+  text-align: center;
+  max-width: 420px;
+  opacity: 0.92;
+}
+
+/* ------------------------------------------------------------------ board */
+
+.plot-frame {
+  padding: 14px;
+  border-radius: 22px;
+  background:
+    radial-gradient(circle at 20% 15%, rgba(255, 255, 255, 0.12), transparent 40%),
+    linear-gradient(180deg, var(--grass) 0%, var(--grass-dark) 100%);
+  box-shadow:
+    0 10px 0 #2d4f1c,
+    0 22px 40px rgba(0, 0, 0, 0.45),
+    inset 0 2px 0 rgba(255, 255, 255, 0.25);
+}
+
+.board {
+  position: relative;
+  border-radius: 10px;
+  background: #5b3f24;
+  box-shadow: inset 0 3px 10px rgba(0, 0, 0, 0.5);
+}
+
+.plot {
+  position: absolute;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  outline: none;
+}
+
+.plot::before {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border-radius: 7px;
+  background:
+    radial-gradient(circle at 30% 25%, rgba(255, 255, 255, 0.08), transparent 60%),
+    var(--soil);
+  box-shadow:
+    inset 0 2px 4px rgba(0, 0, 0, 0.35),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.08);
+  transition: background-color 0.15s, transform 0.15s;
+}
+
+.plot.alt::before {
+  background:
+    radial-gradient(circle at 70% 70%, rgba(0, 0, 0, 0.06), transparent 60%),
+    var(--soil-2);
+}
+
+.plot.hover::before {
+  background-color: #94704a;
+  filter: brightness(1.12);
+}
+
+.plot.kbd::before {
+  box-shadow:
+    inset 0 0 0 3px rgba(255, 255, 255, 0.85),
+    inset 0 2px 4px rgba(0, 0, 0, 0.35);
+}
+
+/* glowing blocks that can combine */
+.plot.lit::after {
+  content: '';
+  position: absolute;
+  inset: 1px;
+  border-radius: 9px;
+  box-shadow:
+    0 0 0 2px var(--gold),
+    0 0 18px 4px rgba(255, 207, 77, 0.75);
+  animation: glow 1.1s ease-in-out infinite alternate;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.plot.sel::after {
+  box-shadow:
+    0 0 0 3px #fff,
+    0 0 0 6px var(--gold),
+    0 0 26px 8px rgba(255, 207, 77, 0.9);
+  animation: glow 0.55s ease-in-out infinite alternate;
+}
+
+.plot.lit::before {
+  background-color: #b48a4f;
+  box-shadow:
+    inset 0 0 0 3px rgba(255, 207, 77, 0.9),
+    inset 0 0 18px rgba(255, 220, 120, 0.7);
+}
+
+.block.glow {
+  animation: lift 1.1s ease-in-out infinite alternate;
+}
+
+.block.glow .block-top {
+  animation: blockGlow 1.1s ease-in-out infinite alternate;
+}
+
+.plot.sel .block.glow {
+  animation: lift 0.5s ease-in-out infinite alternate;
+}
+
+@keyframes lift {
+  to {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes glow {
+  from {
+    opacity: 0.55;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes blockGlow {
+  from {
+    filter: brightness(1);
+  }
+  to {
+    filter: brightness(1.4) saturate(1.2);
+    box-shadow:
+      inset 0 0 0 2px #fff6d0,
+      0 0 14px 3px rgba(255, 214, 90, 0.95);
+  }
+}
+
+.block.glow .block-top {
+  overflow: visible;
+}
+
+.block.glow .block-top .tex {
+  border-radius: 7px;
+}
+
+/* plots a held building may go on */
+.plot.allowed::before {
+  background-color: #a07a4d;
+  box-shadow:
+    inset 0 0 0 3px var(--gold),
+    0 0 16px 2px rgba(255, 207, 77, 0.6);
+  animation: glow 0.7s ease-in-out infinite alternate;
+}
+
+.board.holding .plot:not(.allowed) {
+  cursor: not-allowed;
+}
+
+.plot.shake {
+  animation: shake 0.32s;
+}
+
+@keyframes shake {
+  20% {
+    transform: translateX(-5px);
+  }
+  40% {
+    transform: translateX(5px);
+  }
+  60% {
+    transform: translateX(-3px);
+  }
+  80% {
+    transform: translateX(3px);
+  }
+}
+
+/* ------------------------------------------------------------------ blocks (3D top-down) */
+
+.piece {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  animation: drop 0.34s cubic-bezier(0.3, 1.5, 0.55, 1) backwards;
+}
+
+.piece.ghost {
+  opacity: 0.42;
+  animation: none;
+}
+
+.piece.merging {
+  transition:
+    transform 0.38s cubic-bezier(0.55, -0.35, 0.75, 1),
+    opacity 0.38s ease-in;
+  transform: translate(var(--dx), var(--dy)) scale(0.25) rotate(25deg);
+  opacity: 0;
+  z-index: 20;
+}
+
+@keyframes drop {
+  0% {
+    transform: translateY(-55%) scale(1.15);
+    opacity: 0;
+  }
+  55% {
+    opacity: 1;
+  }
+  100% {
+    transform: none;
+  }
+}
+
+.block {
+  position: absolute;
+  inset: 5% 8% 9% 8%;
+}
+
+.block-side {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 30%;
+  border-radius: 0 0 8px 8px;
+  background:
+    linear-gradient(180deg, rgba(0, 0, 0, 0.15), rgba(0, 0, 0, 0.35)),
+    var(--side);
+  box-shadow: 0 7px 9px -3px rgba(0, 0, 0, 0.55);
+}
+
+.block-top {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 15%;
+  border-radius: 7px;
+  overflow: hidden;
+  box-shadow:
+    inset 0 0 0 1.5px rgba(255, 255, 255, 0.2),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.25);
+}
+
+.tex {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.block.mini {
+  position: relative;
+  inset: auto;
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+  vertical-align: middle;
+}
+
+.block.mini .block-top {
+  border-radius: 3px;
+}
+
+.block.mini .block-side {
+  border-radius: 0 0 3px 3px;
+  box-shadow: none;
+}
+
+/* ------------------------------------------------------------------ buildings */
+
+.bld {
+  position: absolute;
+  left: -4%;
+  width: 108%;
+  bottom: 3%;
+  height: 135%;
+  pointer-events: none;
+  z-index: 2;
+  animation: pop 0.5s cubic-bezier(0.3, 1.7, 0.5, 1) backwards;
+  filter: drop-shadow(0 5px 4px rgba(0, 0, 0, 0.35));
+}
+
+@keyframes pop {
+  0% {
+    transform: translateY(-35%) scale(0.55);
+    opacity: 0;
+  }
+  100% {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+.building-art {
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: visible;
+}
+
+.building-art .smoke {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: smoke 2.6s ease-out infinite;
+}
+
+@keyframes smoke {
+  0% {
+    transform: translateY(4px) scale(0.6);
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateY(-14px) scale(1.25);
+    opacity: 0;
+  }
+}
+
+.building-art .sails {
+  transform-box: view-box;
+  transform-origin: 50px 46px;
+  animation: spin 7s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.building-art .flag {
+  transform-box: fill-box;
+  transform-origin: left center;
+  animation: flag 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes flag {
+  to {
+    transform: scaleX(0.75) skewY(6deg);
+  }
+}
+
+.building-art .lamp-glow {
+  animation: lamp 2.2s ease-in-out infinite alternate;
+}
+
+@keyframes lamp {
+  from {
+    opacity: 0.6;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.building-art .ember {
+  animation: ember 0.9s ease-in-out infinite alternate;
+}
+
+@keyframes ember {
+  from {
+    fill: #ff7a1a;
+  }
+  to {
+    fill: #ffc04a;
+  }
+}
+
+.building-art .steam {
+  animation: steam 3s ease-in-out infinite;
+}
+
+@keyframes steam {
+  0%,
+  100% {
+    opacity: 0.3;
+    transform: translateY(2px);
+  }
+  50% {
+    opacity: 0.9;
+    transform: translateY(-3px);
+  }
+}
+
+.building-art .bell {
+  transform-box: fill-box;
+  transform-origin: top center;
+  animation: bell 2s ease-in-out infinite;
+}
+
+@keyframes bell {
+  0%,
+  70%,
+  100% {
+    transform: rotate(0);
+  }
+  80% {
+    transform: rotate(14deg);
+  }
+  90% {
+    transform: rotate(-14deg);
+  }
+}
+
+/* held building following the pointer */
+.held {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 60;
+  pointer-events: none;
+  filter: drop-shadow(0 18px 14px rgba(0, 0, 0, 0.45));
+  will-change: transform;
+}
+
+.held .building-art {
+  animation:
+    pop 0.4s cubic-bezier(0.3, 1.7, 0.5, 1) backwards,
+    bob 1.4s ease-in-out 0.4s infinite alternate;
+}
+
+@keyframes bob {
+  to {
+    transform: translateY(-6px);
+  }
+}
+
+.sel-label {
+  position: absolute;
+  transform: translate(-50%, -125%);
+  background: #2b1d10;
+  color: var(--parch);
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 14px;
+  white-space: nowrap;
+  z-index: 90;
+  pointer-events: none;
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.35);
+  animation: pop 0.25s ease-out backwards;
+}
+
+.sel-label b {
+  color: var(--gold);
+}
+
+.floater {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  z-index: 100;
+  font-size: 26px;
+  font-weight: 900;
+  color: var(--gold);
+  -webkit-text-stroke: 1.5px #6b3d08;
+  text-shadow: 0 3px 0 #6b3d08;
+  pointer-events: none;
+  animation: floatUp 1.1s ease-out forwards;
+}
+
+@keyframes floatUp {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -20%) scale(0.6);
+  }
+  20% {
+    opacity: 1;
+    transform: translate(-50%, -60%) scale(1.15);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -190%) scale(1);
+  }
+}
+
+/* ------------------------------------------------------------------ side panel */
+
+.side {
+  width: 290px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.app.narrow .side {
+  width: 100%;
+  max-width: 520px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.app.narrow .recipes-panel {
+  grid-column: 1 / -1;
+}
+
+.panel {
+  background: linear-gradient(180deg, var(--parch), var(--parch-2));
+  border-radius: 16px;
+  padding: 12px 14px;
+  box-shadow:
+    0 5px 0 #c9b28a,
+    0 12px 22px rgba(0, 0, 0, 0.3);
+}
+
+.label {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.sub {
+  font-size: 13px;
+  color: var(--ink-soft);
+  margin-top: 4px;
+}
+
+.sub.small {
+  font-size: 12px;
+}
+
+.sub.center {
+  text-align: center;
+}
+
+.score-panel .score {
+  font-size: 52px;
+  font-weight: 900;
+  line-height: 1;
+  margin-top: 2px;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  animation: scorePop 0.35s ease-out;
+}
+
+.app.narrow .score-panel .score {
+  font-size: 38px;
+}
+
+@keyframes scorePop {
+  40% {
+    transform: scale(1.12);
+    color: #b8640f;
+  }
+}
+
+.bar {
+  margin-top: 8px;
+  height: 10px;
+  border-radius: 999px;
+  background: #d9c7a3;
+  overflow: hidden;
+}
+
+.bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f6c343, #e58a1f);
+  transition: width 0.5s cubic-bezier(0.3, 1.3, 0.5, 1);
+}
+
+.current-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.current-panel .label {
+  align-self: stretch;
+  text-align: left;
+}
+
+.current-block {
+  position: relative;
+  width: 74px;
+  height: 74px;
+  margin: 6px 0 2px;
+  animation: dealIn 0.4s cubic-bezier(0.3, 1.5, 0.55, 1) backwards;
+}
+
+.app.narrow .current-block {
+  width: 56px;
+  height: 56px;
+}
+
+@keyframes dealIn {
+  from {
+    transform: translateX(40px) rotate(18deg) scale(0.6);
+    opacity: 0;
+  }
+}
+
+.current-art {
+  width: 70px;
+  height: 88px;
+  margin: 4px 0;
+}
+
+.current-art.bob .building-art {
+  animation: bob 1.2s ease-in-out infinite alternate;
+}
+
+.current-name {
+  font-weight: 800;
+  font-size: 16px;
+}
+
+.recipes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.app.narrow .recipes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.recipe {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.45);
+  transition:
+    background 0.2s,
+    box-shadow 0.2s;
+}
+
+.recipe.ready {
+  background: #fff3c4;
+  box-shadow: 0 0 0 2px var(--gold);
+}
+
+.recipe-art {
+  width: 40px;
+  height: 50px;
+  flex: none;
+}
+
+.recipe-name {
+  font-weight: 800;
+  font-size: 14px;
+}
+
+.recipe-name .pts {
+  color: #b8640f;
+}
+
+.recipe-pattern {
+  display: grid;
+  gap: 2px;
+  margin-top: 4px;
+}
+
+.recipe-pattern > div {
+  position: relative;
+}
+
+.recipe-pattern .block.mini {
+  width: 100%;
+  height: 100%;
+}
+
+/* ------------------------------------------------------------------ buttons */
+
+.btn {
+  border: 0;
+  border-radius: 14px;
+  padding: 10px 18px;
+  font-weight: 800;
+  font-size: 16px;
+  cursor: pointer;
+  background: #e7d6b2;
+  color: var(--ink);
+  box-shadow: 0 4px 0 #b99f72;
+  transition:
+    transform 0.08s,
+    box-shadow 0.08s;
+}
+
+.btn:active {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 #b99f72;
+}
+
+.btn.primary {
+  background: linear-gradient(180deg, #ffd65e, #f2ae2c);
+  box-shadow: 0 4px 0 #b56f0e;
+}
+
+.btn.primary:active {
+  box-shadow: 0 1px 0 #b56f0e;
+}
+
+.btn.tiny {
+  padding: 6px 12px;
+  font-size: 13px;
+  border-radius: 10px;
+}
+
+.btn.big {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 12px 16px;
+  font-size: 19px;
+}
+
+.btn-sub {
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0.75;
+  margin-top: 2px;
+}
+
+/* ------------------------------------------------------------------ overlays */
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(15, 26, 26, 0.55);
+  backdrop-filter: blur(4px);
+  overflow-y: auto;
+  animation: fadeIn 0.25s ease-out;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+}
+
+.overlay .card {
+  width: 100%;
+  max-width: 420px;
+  background: linear-gradient(180deg, var(--parch), var(--parch-2));
+  border-radius: 24px;
+  padding: 20px 22px;
+  box-shadow:
+    0 8px 0 #c9b28a,
+    0 30px 60px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  animation: pop 0.45s cubic-bezier(0.3, 1.5, 0.5, 1) backwards;
+}
+
+.start .logo {
+  font-size: 56px;
+  text-align: center;
+  line-height: 1;
+}
+
+.tagline {
+  margin: 0 0 4px;
+  text-align: center;
+  color: var(--ink-soft);
+  font-weight: 700;
+}
+
+.hero {
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  gap: 4px;
+  height: 92px;
+}
+
+.hero-bld {
+  width: 70px;
+  height: 88px;
+  animation: pop 0.6s cubic-bezier(0.3, 1.7, 0.5, 1) backwards;
+}
+
+.hero-bld:nth-child(2) {
+  width: 80px;
+  height: 100px;
+}
+
+.howto {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 14px;
+  background: rgba(255, 255, 255, 0.5);
+  border-radius: 14px;
+  padding: 10px 12px;
+}
+
+.howto > div {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.howto .block.mini {
+  flex: none;
+}
+
+.glow-dot,
+.pts-dot {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: #fff3c4;
+  box-shadow:
+    0 0 0 2px var(--gold),
+    0 0 10px 2px rgba(255, 207, 77, 0.8);
+}
+
+.pts-dot {
+  display: grid;
+  place-items: center;
+  font-weight: 900;
+  color: #b8640f;
+  background: #fff;
+  box-shadow: 0 0 0 2px #e0a21b;
+  border-radius: 50%;
+}
+
+.end h2 {
+  margin: 0;
+  text-align: center;
+  font-size: 28px;
+  font-weight: 900;
+}
+
+.final {
+  text-align: center;
+  font-size: 72px;
+  font-weight: 900;
+  line-height: 1;
+  color: #b8640f;
+  text-shadow: 0 4px 0 #f0d79a;
+}
+
+.leaders {
+  list-style: none;
+  margin: 4px 0;
+  padding: 0;
+  counter-reset: lb;
+}
+
+.leaders li {
+  counter-increment: lb;
+  display: flex;
+  justify-content: space-between;
+  padding: 6px 10px;
+  border-radius: 10px;
+  font-size: 14px;
+}
+
+.leaders li::before {
+  content: counter(lb);
+  font-weight: 900;
+  width: 22px;
+  color: var(--ink-soft);
+}
+
+.leaders li span {
+  flex: 1;
+}
+
+.leaders li.me {
+  background: #fff3c4;
+}
+
+.row {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  margin-top: 6px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ------------------------------------------------------------------ inline splash */
+
+.splash {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px;
+  text-align: center;
+  color: var(--parch);
+}
+
+.splash .logo {
+  font-size: 44px;
+  line-height: 1;
+}
+
+.splash-date {
+  font-weight: 700;
+  opacity: 0.85;
+}
+
+.splash-row {
+  display: flex;
+  gap: 6px;
+  align-items: flex-end;
+  height: 76px;
+}
+
+.splash-bld {
+  width: 56px;
+  height: 70px;
+  animation: pop 0.6s cubic-bezier(0.3, 1.7, 0.5, 1) backwards;
+}
+
+.splash-bld:nth-child(2) {
+  animation-delay: 0.08s;
+}
+.splash-bld:nth-child(3) {
+  animation-delay: 0.16s;
+}
+.splash-bld:nth-child(4) {
+  animation-delay: 0.24s;
+}
+
+.splash .btn {
+  min-width: 160px;
+  font-size: 18px;
+}
+
+.splash-sub {
+  font-size: 13px;
+  opacity: 0.8;
+}
+
+.sel-label.below {
+  transform: translate(-50%, 30%);
+}
+
+/* wide screens that are short: keep everything on screen */
+.app.wide .side {
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 2px 4px 10px 2px;
+  scrollbar-width: thin;
+}
+
+@media (max-height: 720px) {
+  .app.wide .score-panel .score {
+    font-size: 40px;
+  }
+  .app.wide .current-block {
+    width: 58px;
+    height: 58px;
+  }
+  .app.wide .recipes {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .app.wide .recipe {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+  .app.wide .recipe-art {
+    width: 30px;
+    height: 38px;
+  }
+  .app.wide .panel {
+    padding: 10px 12px;
+  }
+}
