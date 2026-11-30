@@ -1,0 +1,606 @@
+/* ================================================================== living meadow layout */
+
+.world-back,
+.world-front {
+  position: fixed;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
+
+.world-back {
+  z-index: -2;
+}
+
+.world-front {
+  z-index: 30;
+}
+
+body {
+  background: #5f9c3c;
+}
+
+.topbar {
+  position: relative;
+  z-index: 40;
+  color: #fff;
+}
+
+.mode-tag {
+  background: rgba(30, 50, 20, 0.45);
+  color: #fff;
+  backdrop-filter: blur(4px);
+}
+
+.icon-btn,
+.topbar .btn.tiny {
+  background: linear-gradient(180deg, #8a5a2b, #6b4220);
+  color: #fff3d6;
+  border: 2px solid #4a2c14;
+  box-shadow: 0 3px 0 #3b2510;
+}
+
+.stage,
+.app.narrow .stage {
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 0;
+  padding: 0 10px 120px;
+  overflow: visible;
+}
+
+.app.narrow .stage {
+  justify-content: flex-start;
+  padding: 4px 8px 110px;
+}
+
+.board-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* the board is a wooden garden bed set into the meadow */
+.field {
+  padding: calc(var(--cell) * 0.18);
+  border-radius: calc(var(--cell) * 0.22);
+  background:
+    linear-gradient(90deg, rgba(0, 0, 0, 0.14) 1px, transparent 1px) 0 0 /
+      calc(var(--cell) * 0.55) 100%,
+    linear-gradient(180deg, rgba(255, 255, 255, 0.18), transparent 30%),
+    linear-gradient(180deg, #a6743f, #7d5229);
+  box-shadow:
+    0 calc(var(--cell) * 0.1) 0 #5a3a1c,
+    0 calc(var(--cell) * 0.14) 0 #3e2712,
+    0 calc(var(--cell) * 0.35) 34px rgba(10, 30, 5, 0.5),
+    inset 0 2px 0 rgba(255, 255, 255, 0.3),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.25);
+}
+
+.board {
+  background:
+    radial-gradient(
+      circle at 20% 20%,
+      rgba(255, 255, 255, 0.06),
+      transparent 50%
+    ),
+    #4e331b;
+  box-shadow: inset 0 4px 14px rgba(0, 0, 0, 0.6);
+  border-radius: calc(var(--cell) * 0.12);
+}
+
+.plot::before {
+  background:
+    repeating-linear-gradient(
+      0deg,
+      rgba(0, 0, 0, 0.13) 0 3px,
+      transparent 3px 9px
+    ),
+    radial-gradient(
+      circle at 30% 25%,
+      rgba(255, 255, 255, 0.08),
+      transparent 60%
+    ),
+    #7c5533;
+}
+
+.plot.alt::before {
+  background:
+    repeating-linear-gradient(
+      0deg,
+      rgba(0, 0, 0, 0.13) 0 3px,
+      transparent 3px 9px
+    ),
+    radial-gradient(circle at 70% 70%, rgba(0, 0, 0, 0.06), transparent 60%),
+    #734e2e;
+}
+
+/* ------------------------------------------------------------------ HUD to the right of the board */
+
+.hud {
+  position: absolute;
+  left: 100%;
+  top: 50%;
+  transform: translateY(-46%);
+  margin-left: 16px;
+  z-index: 40;
+  width: 116px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.hud-card {
+  position: relative;
+  text-align: center;
+  padding: 8px 6px 9px;
+  border-radius: 16px;
+  color: #fff3d6;
+  background:
+    linear-gradient(90deg, rgba(0, 0, 0, 0.1) 1px, transparent 1px) 0 0 / 18px
+      100%,
+    linear-gradient(180deg, #96632f, #6b4220);
+  border: 2px solid #4a2c14;
+  box-shadow:
+    0 4px 0 #3b2510,
+    0 12px 20px rgba(10, 30, 5, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+
+.hud-num {
+  font-size: 38px;
+  font-weight: 900;
+  line-height: 1;
+  color: #ffe27a;
+  font-variant-numeric: tabular-nums;
+  text-shadow:
+    0 2px 0 #6b3d08,
+    0 0 12px rgba(255, 200, 80, 0.45);
+  animation: scorePop 0.35s ease-out;
+}
+
+.hud-label {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  opacity: 0.85;
+}
+
+.hud-sub {
+  font-size: 12px;
+  font-weight: 800;
+  margin-top: 2px;
+  opacity: 0.95;
+}
+
+.hud-bar {
+  height: 7px;
+  margin: 5px 6px 0;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+}
+
+.hud-bar > div {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #b8e06a, #f6c343);
+  transition: width 0.5s cubic-bezier(0.3, 1.3, 0.5, 1);
+}
+
+.hud-combo {
+  margin-top: 3px;
+  font-size: 11px;
+  font-weight: 900;
+  color: #ffc2d6;
+}
+
+.hand-art {
+  width: 72px;
+  height: 72px;
+  margin: 0 auto;
+}
+
+.hand-art svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.hand-art.bob svg {
+  animation: bob 1.2s ease-in-out infinite alternate;
+}
+
+.hud-count {
+  position: absolute;
+  top: -9px;
+  right: -9px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 6px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #ffe993, #f6c343);
+  color: #5a3519;
+  font-weight: 900;
+  font-size: 13px;
+  display: grid;
+  place-items: center;
+  box-shadow:
+    0 2px 0 #b5770e,
+    0 4px 8px rgba(0, 0, 0, 0.3);
+}
+
+.hud-next {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  margin-top: 4px;
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.hud-tools {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.hud-btn {
+  position: relative;
+  height: 50px;
+  border-radius: 14px;
+  border: 2px solid #4a2c14;
+  background: linear-gradient(180deg, #fbefd2, #e6cd96);
+  color: #4a2c14;
+  box-shadow:
+    0 3px 0 #9c7840,
+    0 8px 14px rgba(10, 30, 5, 0.3);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 0.08s;
+}
+
+.hud-btn:active {
+  transform: translateY(2px);
+}
+
+.hud-btn .ico {
+  font-size: 21px;
+  font-weight: 900;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+}
+
+.hud-btn .lbl {
+  font-size: 9px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin-top: 2px;
+}
+
+.hud-btn .n {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  min-width: 20px;
+  height: 20px;
+  border-radius: 10px;
+  background: #4fb3e8;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 900;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 2px 0 #2b7fae;
+}
+
+.hud-btn.on {
+  background: linear-gradient(180deg, #7fd0f5, #4fb3e8);
+  color: #fff;
+  box-shadow:
+    0 3px 0 #2b7fae,
+    0 0 16px 3px rgba(79, 179, 232, 0.7);
+}
+
+.hud-btn.cancel {
+  background: linear-gradient(180deg, #f8ddd6, #e9b9ad);
+}
+
+.hud-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.empty-slot {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  border: 2px dashed #9c7840;
+}
+
+.app.narrow .hud {
+  position: static;
+  transform: none;
+  margin: 0 0 6px;
+  width: auto;
+  flex-direction: row;
+  align-items: stretch;
+  gap: 8px;
+  order: -1;
+}
+
+.app.narrow .board-row {
+  flex-direction: column;
+}
+
+.app.narrow .hud-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 4px 10px;
+  min-width: 74px;
+}
+
+.app.narrow .hud-num {
+  font-size: 26px;
+}
+
+.app.narrow .hand-art {
+  width: 44px;
+  height: 44px;
+}
+
+.app.narrow .hud-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-content: center;
+}
+
+.app.narrow .hud-btn {
+  width: 44px;
+  height: 44px;
+}
+
+/* ------------------------------------------------------------------ hint toast */
+
+.hint {
+  position: fixed;
+  left: 50%;
+  bottom: 114px;
+  transform: translateX(-50%);
+  z-index: 40;
+  margin: 0;
+  min-height: 0;
+  max-width: min(92vw, 520px);
+  padding: 7px 16px;
+  border-radius: 999px;
+  background: rgba(25, 40, 15, 0.68);
+  backdrop-filter: blur(4px);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  text-shadow: none;
+  pointer-events: none;
+  animation: fadeIn 0.25s ease-out;
+}
+
+/* ------------------------------------------------------------------ shelf of today's buildings */
+
+.tray {
+  position: fixed;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  z-index: 40;
+  display: flex;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 20px;
+  background:
+    linear-gradient(90deg, rgba(0, 0, 0, 0.1) 1px, transparent 1px) 0 0 / 22px
+      100%,
+    linear-gradient(180deg, #96632f, #6b4220);
+  border: 2px solid #4a2c14;
+  box-shadow:
+    0 5px 0 #3b2510,
+    0 14px 24px rgba(10, 30, 5, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+
+.token-wrap {
+  position: relative;
+}
+
+.token {
+  position: relative;
+  width: 76px;
+  height: 80px;
+  padding: 4px 4px 5px;
+  border-radius: 14px;
+  border: 2px solid #4a2c14;
+  background: linear-gradient(180deg, #fdf4dc, #ecd8a8);
+  box-shadow: 0 3px 0 #9c7840;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  transition:
+    transform 0.15s,
+    box-shadow 0.2s;
+}
+
+.token:hover {
+  transform: translateY(-3px);
+}
+
+.token-art {
+  width: 46px;
+  height: 46px;
+}
+
+.token-art svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.token-pattern {
+  display: grid;
+  gap: 1px;
+}
+
+.token-pattern .chip {
+  border-radius: 2px;
+  box-shadow: none;
+}
+
+.token-pts {
+  position: absolute;
+  top: 2px;
+  right: 5px;
+  font-size: 12px;
+  font-weight: 900;
+  color: #b8640f;
+}
+
+.token-ability {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #4fb3e8;
+  box-shadow: 0 0 0 2px #fff;
+}
+
+.token.ready {
+  background: linear-gradient(180deg, #fff6cf, #ffe08a);
+  box-shadow:
+    0 3px 0 #b5770e,
+    0 0 0 3px var(--gold),
+    0 0 20px 5px rgba(255, 210, 90, 0.9);
+  animation: tokenHop 0.8s ease-in-out infinite alternate;
+}
+
+@keyframes tokenHop {
+  to {
+    transform: translateY(-4px);
+  }
+}
+
+.token-pop {
+  position: absolute;
+  bottom: calc(100% + 14px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: 230px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, var(--parch), var(--parch-2));
+  border: 2px solid #d9c08c;
+  box-shadow:
+    0 5px 0 #b8975c,
+    0 16px 30px rgba(10, 30, 5, 0.45);
+  font-size: 12px;
+  text-align: left;
+  z-index: 50;
+  animation: fadeIn 0.2s ease-out;
+}
+
+.token-wrap:first-child .token-pop {
+  left: 0;
+  transform: none;
+}
+
+.token-wrap:last-child .token-pop {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+
+.pop-title {
+  font-weight: 900;
+  font-size: 15px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.pop-title .pts {
+  color: #b8640f;
+}
+
+.pop-blurb {
+  color: var(--ink-soft);
+  font-style: italic;
+  margin: 2px 0 6px;
+}
+
+.pop-pattern {
+  display: grid;
+  gap: 3px;
+  margin-bottom: 6px;
+}
+
+.pop-ability {
+  margin-bottom: 4px;
+}
+
+.pop-combos {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  color: var(--ink-soft);
+}
+
+.pop-combos .live {
+  color: #c2185b;
+  font-weight: 800;
+}
+
+.app.narrow .tray {
+  gap: 5px;
+  padding: 6px;
+  bottom: 8px;
+}
+
+.app.narrow .token {
+  width: 54px;
+  height: 66px;
+  padding: 3px;
+}
+
+.app.narrow .token-art {
+  width: 34px;
+  height: 34px;
+}
+
+.app.narrow .hint {
+  bottom: 92px;
+  font-size: 13px;
+}
+
+/* inline preview on the meadow */
+.splash-date {
+  background: rgba(30, 50, 20, 0.5);
+  color: #fff;
+}
+
+.board-scene {
+  padding-top: calc(var(--cell) * 0.3);
+}

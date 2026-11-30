@@ -39,8 +39,9 @@ import {
   type State,
 } from '../../shared/game/engine';
 import type { DailyInfo, SubmitResponse } from '../../shared/api';
-import { BuildingArt, Bush, Chip, Pile, Tree } from './art';
-import { Scenery } from './scenery';
+import { BuildingArt, Chip, Pile } from './art';
+import { Meadow } from './Meadow';
+import { world } from './world';
 import { sfx } from './sound';
 import { fetchDaily, submitDaily, type WithSource } from './api';
 
@@ -116,11 +117,11 @@ function useCellSize() {
       const w = window.innerWidth;
       const h = window.innerHeight;
       const isWide = w >= 760 && w / h > 1.05;
-      // the field is ~5.7 cells wide (board + grass edge); tilted, ~5.85 cells tall with headroom
-      const byW = (isWide ? w - 400 : w - 36) / 5.7;
-      const byH = (isWide ? h - 130 : h - 140) / 5.85;
+      // board + wooden bed is ~5.4 cells wide; tilted it needs ~5.55 cells of height
+      const byW = (isWide ? w - 360 : w - 20) / 5.4;
+      const byH = (isWide ? h - 215 : h - 270) / 5.75;
       setWide(isWide);
-      setCell(Math.max(44, Math.min(120, Math.floor(Math.min(byW, byH)))));
+      setCell(Math.max(44, Math.min(118, Math.floor(Math.min(byW, byH)))));
     };
     calc();
     window.addEventListener('resize', calc);
@@ -131,81 +132,111 @@ function useCellSize() {
 
 // ------------------------------------------------------------------ small pieces
 
-function RecipeCard({
+function RecipeToken({
   r,
   ready,
   today,
+  open,
+  onToggle,
 }: {
   r: BuildingId;
   ready: boolean;
   today: readonly BuildingId[];
+  open: boolean;
+  onToggle: () => void;
 }) {
   const b = BUILDINGS[r];
   const cells = patternCells(b.pattern);
   const rows = b.pattern.length;
   const cols = Math.max(...b.pattern.map((p) => p.length));
   const core = CORE_RECIPES.includes(r);
-  const combos = combosFor(r)
-    .sort(
-      (x, y) =>
-        Number(today.includes(y.with)) - Number(today.includes(x.with)) ||
-        y.bonus - x.bonus
-    )
-    .slice(0, 2);
+  const combos = combosFor(r).sort(
+    (x, y) =>
+      Number(today.includes(y.with)) - Number(today.includes(x.with)) ||
+      y.bonus - x.bonus
+  );
   return (
-    <div className={`recipe ${ready ? 'ready' : ''}`}>
-      <div className="recipe-art">
-        <BuildingArt b={r} />
-      </div>
-      <div className="recipe-body">
-        <div className="recipe-name">
-          {b.name} <span className="pts">+{b.points}</span>
-        </div>
-        <div className="recipe-row">
+    <div className={`token-wrap ${open ? 'open' : ''}`}>
+      <button
+        className={`token ${ready ? 'ready' : ''}`}
+        onClick={onToggle}
+        title={b.name}
+      >
+        <span className="token-art">
+          <BuildingArt b={r} />
+        </span>
+        <span
+          className="token-pattern"
+          style={{
+            gridTemplateColumns: `repeat(${cols}, 11px)`,
+            gridTemplateRows: `repeat(${rows}, 11px)`,
+          }}
+        >
+          {cells.map(([row, col, m]) => (
+            <span
+              key={`${row}-${col}`}
+              style={{ gridRow: row + 1, gridColumn: col + 1 }}
+            >
+              <Chip m={m} size={11} />
+            </span>
+          ))}
+        </span>
+        <span className="token-pts">+{b.points}</span>
+        {b.ability && (
+          <span
+            className="token-ability"
+            title={ABILITY_INFO[b.ability].name}
+          />
+        )}
+      </button>
+      {open && (
+        <div className="token-pop">
+          <div className="pop-title">
+            {b.name} <span className="pts">+{b.points}</span>
+            <span className={`badge ${core ? 'core' : 'today'}`}>
+              {core ? 'Core' : 'Today'}
+            </span>
+          </div>
+          <div className="pop-blurb">{b.blurb}</div>
           <div
-            className="recipe-pattern"
+            className="pop-pattern"
             style={{
-              gridTemplateColumns: `repeat(${cols}, 16px)`,
-              gridTemplateRows: `repeat(${rows}, 16px)`,
+              gridTemplateColumns: `repeat(${cols}, 22px)`,
+              gridTemplateRows: `repeat(${rows}, 22px)`,
             }}
           >
             {cells.map(([row, col, m]) => (
-              <div
+              <span
                 key={`${row}-${col}`}
                 style={{ gridRow: row + 1, gridColumn: col + 1 }}
                 title={MATERIAL_INFO[m].name}
               >
-                <Chip m={m} size={16} />
-              </div>
+                <Chip m={m} size={22} />
+              </span>
             ))}
           </div>
-          <div className="tags">
-            <span className={`badge ${core ? 'core' : 'today'}`}>
-              {core ? 'Core' : 'Today'}
-            </span>
-            {b.ability && (
-              <span
-                className="badge ability"
-                title={ABILITY_INFO[b.ability].desc}
-              >
+          {b.ability && (
+            <div className="pop-ability">
+              <span className="badge ability">
                 {ABILITY_INFO[b.ability].name}
-              </span>
-            )}
+              </span>{' '}
+              {ABILITY_INFO[b.ability].desc}
+            </div>
+          )}
+          <div className="pop-combos">
+            {r === 'lantern'
+              ? '♥ +1 next to any building'
+              : combos.map((c) => (
+                  <span
+                    key={c.with}
+                    className={today.includes(c.with) ? 'live' : ''}
+                  >
+                    ♥ {BUILDINGS[c.with].name} +{c.bonus}
+                  </span>
+                ))}
           </div>
         </div>
-        <div className="combo-line">
-          {r === 'lantern'
-            ? '+1 next to any building'
-            : combos.map((c) => (
-                <span
-                  key={c.with}
-                  className={today.includes(c.with) ? 'live' : ''}
-                >
-                  ♥ {BUILDINGS[c.with].name} +{c.bonus}
-                </span>
-              ))}
-        </div>
-      </div>
+      )}
     </div>
   );
 }
@@ -270,9 +301,13 @@ export function App() {
   const [dragging, setDragging] = useState<Material | null>(null);
   const [tool, setTool] = useState<Tool>(null);
   const [labels, setLabels] = useState<ScreenLabel[]>([]);
+  const [openRecipe, setOpenRecipe] = useState<BuildingId | null>(null);
 
   const { cell, wide } = useCellSize();
   const boardRef = useRef<HTMLDivElement>(null);
+  const fieldRef = useRef<HTMLDivElement>(null);
+  const hudRef = useRef<HTMLDivElement>(null);
+  const trayRef = useRef<HTMLDivElement>(null);
   const heldRef = useRef<HTMLDivElement>(null);
   const heldPos = useRef({ x: 0, y: 0, tx: 0, ty: 0 });
   const fxId = useRef(0);
@@ -314,6 +349,23 @@ export function App() {
   useEffect(() => {
     void fetchDaily(today).then(setDaily);
   }, [today]);
+
+  // keep trees from growing over the board, the HUD and the shelf
+  useEffect(() => {
+    const update = () => {
+      if (screen !== 'play') return world.setAvoid([]);
+      const rects = [fieldRef, hudRef, trayRef]
+        .map((r) => r.current?.getBoundingClientRect())
+        .filter((r): r is DOMRect => !!r);
+      world.setAvoid(rects);
+    };
+    const raf = requestAnimationFrame(update);
+    window.addEventListener('resize', update);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('resize', update);
+    };
+  }, [screen, cell, wide]);
 
   // local dev only: lets tests set up a board (window.__buildr.setGame)
   useEffect(() => {
@@ -443,6 +495,13 @@ export function App() {
           const rect = plotRect(i);
           const gainedCombo = after.combo - before.combo;
           sfx.build();
+          const landed = plotRect(i);
+          if (landed)
+            world.burst(
+              landed.left + landed.width / 2,
+              landed.top + landed.height * 0.6,
+              18
+            );
           if (rect) {
             const x = rect.left + rect.width / 2;
             addFx(`+${after.total - before.total}`, x, rect.top);
@@ -479,6 +538,17 @@ export function App() {
           const cy = pts.reduce((s, p) => s + p.y, 0) / pts.length;
           setMerging({ cells: selected.cells, cx, cy });
           sfx.combine();
+          {
+            const rs = selected.cells
+              .map(plotRect)
+              .filter((r): r is DOMRect => !!r);
+            if (rs.length)
+              world.burst(
+                rs.reduce((a, r) => a + r.left + r.width / 2, 0) / rs.length,
+                rs.reduce((a, r) => a + r.top + r.height / 2, 0) / rs.length,
+                10
+              );
+          }
           const chosen = selected;
           const rects = chosen.cells
             .map(plotRect)
@@ -799,29 +869,12 @@ export function App() {
       <div className="board-tilt">
         <div
           className="field"
+          ref={fieldRef}
           style={{
-            width: cell * SIZE + cell * 0.7,
-            height: cell * SIZE + cell * 0.7,
+            width: cell * SIZE + cell * 0.36,
+            height: cell * SIZE + cell * 0.36,
           }}
         >
-          {/* edge decor: trees and bushes standing up around the plot */}
-          {[
-            { k: 'tree', x: -0.55, y: -0.4, kind: 0 },
-            { k: 'tree', x: SIZE + 0.05, y: -0.25, kind: 2 },
-            { k: 'bush', x: -0.5, y: SIZE - 0.2, kind: 0 },
-            { k: 'tree', x: -0.75, y: 2.1, kind: 1 },
-            { k: 'bush', x: 1.6, y: -0.62, kind: 0 },
-          ].map((d, n) => (
-            <div
-              key={n}
-              className={`decor ${d.k}`}
-              style={{ left: (d.x + 0.35) * cell, top: (d.y + 0.35) * cell }}
-            >
-              <div className="stand">
-                {d.k === 'tree' ? <Tree kind={d.kind} /> : <Bush />}
-              </div>
-            </div>
-          ))}
           <div
             className={`board ${game.holding ? 'holding' : ''} ${tool ? 'tooling' : ''}`}
             ref={boardRef}
@@ -936,195 +989,179 @@ export function App() {
     </div>
   );
 
-  // ------------------------------------------------------------ side panel
+  // ------------------------------------------------------------ HUD (right of the board) + shelf
   const progress = target ? Math.min(1, score.total / target) : 0;
   const stashOn = canStash(game);
-  const anyTools =
-    stashOn ||
-    game.charges.swap > 0 ||
-    game.charges.move > 0 ||
-    game.charges.toss > 0;
-  const toolBuildings = game.config.recipes.filter((r) => BUILDINGS[r].ability);
 
-  const side = (
-    <aside className="side">
-      <div className="panel score-panel">
-        <div className="label">Points</div>
-        <div className="score" key={score.total}>
+  const hud = (
+    <div className="hud" ref={hudRef}>
+      <div className="hud-card hud-score">
+        <div className="hud-num" key={score.total}>
           {shownScore}
         </div>
-        {score.combo > 0 && (
-          <div className="sub combo-sub">♥ {score.combo} from combos</div>
-        )}
+        <div className="hud-label">points</div>
         {target ? (
-          <>
-            <div className="bar">
-              <div
-                className="bar-fill"
-                style={{ width: `${progress * 100}%` }}
-              />
-            </div>
-            <div className="sub">
-              {score.total} / {target} to finish the village
-            </div>
-          </>
+          <div className="hud-bar" title={`${score.total} / ${target}`}>
+            <div style={{ width: `${progress * 100}%` }} />
+          </div>
+        ) : null}
+        <div className="hud-sub">
+          {target
+            ? `${score.total} / ${target}`
+            : daily?.best != null
+              ? `best ${daily.best}${daily.rank != null && daily.players > 0 ? ` · #${daily.rank}` : ''}`
+              : 'today'}
+        </div>
+        {score.combo > 0 && (
+          <div className="hud-combo">♥ {score.combo} combo</div>
+        )}
+      </div>
+
+      <div className={`hud-card hud-hand ${game.holding ? 'holding' : ''}`}>
+        {game.holding ? (
+          <div className="hand-art bob">
+            <BuildingArt b={game.holding.b} />
+          </div>
+        ) : piece ? (
+          <div
+            className={`hand-art current-block ${dragging ? 'lifted' : ''}`}
+            key={`${game.pieceIndex}-${game.hand ?? ''}`}
+            onPointerDown={startDrag}
+            title="Tap a plot, or drag this onto one"
+          >
+            <Pile m={piece} seed={game.pieceIndex * 13} />
+          </div>
+        ) : game.status === 'playing' && !game.stash ? (
+          <button
+            className="btn primary tiny"
+            onClick={() => doMove({ t: 'finish' })}
+          >
+            Finish
+          </button>
         ) : (
-          <div className="sub">
-            {daily?.best != null
-              ? `Today's best: ${daily.best}`
-              : 'Highest score wins today'}
-            {daily?.rank != null && daily.players > 0
-              ? ` · #${daily.rank} of ${daily.players}`
-              : ''}
+          <div className="hand-art" />
+        )}
+        <div className="hud-sub">
+          {game.holding
+            ? BUILDINGS[game.holding.b].name
+            : piece
+              ? MATERIAL_INFO[piece].name
+              : 'no blocks'}
+        </div>
+        {left !== null && (
+          <div className="hud-count" title="blocks left">
+            {left}
+          </div>
+        )}
+        {next && (
+          <div className="hud-next" title={`Next: ${MATERIAL_INFO[next].name}`}>
+            <span>next</span>
+            <Chip m={next} size={16} />
           </div>
         )}
       </div>
 
-      <div className="panel current-panel">
-        {game.holding ? (
-          <>
-            <div className="label">Place your building</div>
-            <div className="current-art bob">
-              <BuildingArt b={game.holding.b} />
-            </div>
-            <div className="current-name">{BUILDINGS[game.holding.b].name}</div>
-          </>
-        ) : piece ? (
-          <>
-            <div className="label">In your hand</div>
-            <div
-              className={`current-block ${dragging ? 'lifted' : ''}`}
-              key={`${game.pieceIndex}-${game.hand ?? ''}`}
-              onPointerDown={startDrag}
-              title="Tap a plot, or drag this onto one"
-            >
-              <Pile m={piece} seed={game.pieceIndex * 13} />
-            </div>
-            <div className="current-name">{MATERIAL_INFO[piece].name}</div>
-          </>
-        ) : (
-          <>
-            <div className="label">No blocks left</div>
-            {game.status === 'playing' && !game.stash && (
-              <button
-                className="btn primary"
-                onClick={() => doMove({ t: 'finish' })}
-              >
-                Finish
-              </button>
-            )}
-          </>
-        )}
-        <div className="sub">
-          {left !== null && `${left} blocks left`}
-          {next && (
-            <span className="peek">
-              {' '}
-              · Next: <Chip m={next} size={14} /> {MATERIAL_INFO[next].name}
-            </span>
-          )}
-        </div>
-        {game.status === 'playing' && (
+      <div className="hud-tools">
+        <button
+          className="hud-btn"
+          onClick={undo}
+          disabled={!canUndo}
+          title="Undo (Z)"
+        >
+          <span className="ico">↶</span>
+          <span className="n">{undosLeft}</span>
+        </button>
+        {stashOn && (
           <button
-            className="btn tiny undo-btn"
-            onClick={undo}
-            disabled={!canUndo}
-            title="Undo your last move (Z)"
+            className="hud-btn"
+            onClick={doStash}
+            disabled={!!game.holding || (!piece && !game.stash)}
+            title={
+              game.stash
+                ? piece
+                  ? 'Swap with stash'
+                  : 'Take out of stash'
+                : 'Stash this block'
+            }
           >
-            Undo ({undosLeft} left)
+            <span className="ico">
+              {game.stash ? (
+                <Chip m={game.stash} size={20} />
+              ) : (
+                <span className="empty-slot" />
+              )}
+            </span>
+            <span className="lbl">stash</span>
+          </button>
+        )}
+        {game.charges.swap > 0 && (
+          <button
+            className={`hud-btn ${tool?.kind === 'swap' ? 'on' : ''}`}
+            onClick={() =>
+              setTool(
+                tool?.kind === 'swap' ? null : { kind: 'swap', first: null }
+              )
+            }
+            disabled={!!game.holding}
+            title="Swap two blocks"
+          >
+            <span className="ico">⇄</span>
+            <span className="n">{game.charges.swap}</span>
+          </button>
+        )}
+        {game.charges.move > 0 && (
+          <button
+            className={`hud-btn ${tool?.kind === 'move' ? 'on' : ''}`}
+            onClick={() =>
+              setTool(
+                tool?.kind === 'move' ? null : { kind: 'move', from: null }
+              )
+            }
+            disabled={!!game.holding}
+            title="Move a block"
+          >
+            <span className="ico">✥</span>
+            <span className="n">{game.charges.move}</span>
+          </button>
+        )}
+        {game.charges.toss > 0 && (
+          <button
+            className="hud-btn"
+            onClick={doToss}
+            disabled={!!game.holding || !piece}
+            title="Toss the block in your hand"
+          >
+            <span className="ico">✕</span>
+            <span className="n">{game.charges.toss}</span>
+          </button>
+        )}
+        {tool && (
+          <button
+            className="hud-btn cancel"
+            onClick={() => setTool(null)}
+            title="Cancel"
+          >
+            <span className="ico">⨯</span>
+            <span className="lbl">cancel</span>
           </button>
         )}
       </div>
+    </div>
+  );
 
-      <div className="panel tools-panel">
-        <div className="label">Special actions</div>
-        {anyTools ? (
-          <div className="tools">
-            {stashOn && (
-              <button
-                className="tool"
-                onClick={doStash}
-                disabled={!!game.holding || (!piece && !game.stash)}
-                title={ABILITY_INFO.stash.desc}
-              >
-                <span className="stash-slot">
-                  {game.stash ? (
-                    <Chip m={game.stash} size={22} />
-                  ) : (
-                    <span className="empty-slot" />
-                  )}
-                </span>
-                {game.stash
-                  ? piece
-                    ? 'Swap with stash'
-                    : 'Take out'
-                  : 'Stash block'}
-              </button>
-            )}
-            {game.charges.swap > 0 && (
-              <button
-                className={`tool ${tool?.kind === 'swap' ? 'on' : ''}`}
-                onClick={() =>
-                  setTool(
-                    tool?.kind === 'swap' ? null : { kind: 'swap', first: null }
-                  )
-                }
-                disabled={!!game.holding}
-              >
-                ⇄ Swap ×{game.charges.swap}
-              </button>
-            )}
-            {game.charges.move > 0 && (
-              <button
-                className={`tool ${tool?.kind === 'move' ? 'on' : ''}`}
-                onClick={() =>
-                  setTool(
-                    tool?.kind === 'move' ? null : { kind: 'move', from: null }
-                  )
-                }
-                disabled={!!game.holding}
-              >
-                ➜ Move ×{game.charges.move}
-              </button>
-            )}
-            {game.charges.toss > 0 && (
-              <button
-                className="tool"
-                onClick={doToss}
-                disabled={!!game.holding || !piece}
-              >
-                ✕ Toss ×{game.charges.toss}
-              </button>
-            )}
-            {tool && (
-              <button className="tool cancel" onClick={() => setTool(null)}>
-                Cancel
-              </button>
-            )}
-          </div>
-        ) : (
-          <div className="sub">
-            {toolBuildings.length > 0
-              ? `Build ${toolBuildings.map((r) => `${BUILDINGS[r].name} (${ABILITY_INFO[BUILDINGS[r].ability!].name})`).join(', ')} to unlock.`
-              : 'None today.'}
-          </div>
-        )}
-      </div>
-
-      <div className="panel recipes-panel">
-        <div className="label">Today's buildings</div>
-        <div className="recipes">
-          {game.config.recipes.map((r) => (
-            <RecipeCard
-              key={r}
-              r={r}
-              ready={readyRecipes.has(r)}
-              today={game.config.recipes}
-            />
-          ))}
-        </div>
-      </div>
-    </aside>
+  const tray = (
+    <div className="tray" ref={trayRef}>
+      {game.config.recipes.map((r) => (
+        <RecipeToken
+          key={r}
+          r={r}
+          ready={readyRecipes.has(r)}
+          today={game.config.recipes}
+          open={openRecipe === r}
+          onToggle={() => setOpenRecipe((o) => (o === r ? null : r))}
+        />
+      ))}
+    </div>
   );
 
   // ------------------------------------------------------------ overlays
@@ -1272,7 +1309,7 @@ export function App() {
 
   return (
     <div className={`app ${wide ? 'wide' : 'narrow'}`}>
-      <Scenery />
+      <Meadow />
       <header className="topbar">
         <button className="logo small" onClick={() => setScreen('start')}>
           buildr
@@ -1299,14 +1336,23 @@ export function App() {
         </div>
       </header>
 
-      <main className="stage">
-        <div className="board-col">
+      <main
+        className="stage"
+        onClick={(e) => {
+          if (openRecipe && !(e.target as HTMLElement).closest('.token-wrap'))
+            setOpenRecipe(null);
+        }}
+      >
+        <div className="board-row">
           {board}
+          {screen === 'play' && hud}
+        </div>
+        {hint && screen === 'play' && (
           <p className="hint" aria-live="polite">
             {hint}
           </p>
-        </div>
-        {side}
+        )}
+        {screen === 'play' && tray}
       </main>
 
       <div className="fx-layer" aria-hidden="true">

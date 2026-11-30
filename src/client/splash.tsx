@@ -1,5 +1,6 @@
 import './index.css';
 import './game/game.css';
+import './game/meadow.css';
 
 import { requestExpandedMode } from '@devvit/web/client';
 import { StrictMode, useEffect, useState } from 'react';
@@ -8,7 +9,7 @@ import { BUILDINGS } from '../shared/game/content';
 import { dailyConfig, dateKey } from '../shared/game/engine';
 import type { DailyInfo } from '../shared/api';
 import { BuildingArt } from './game/art';
-import { Scenery } from './game/scenery';
+import { Meadow } from './game/Meadow';
 import { fetchDaily } from './game/api';
 
 export const Splash = () => {
@@ -27,7 +28,7 @@ export const Splash = () => {
 
   return (
     <>
-      <Scenery />
+      <Meadow light />
       <div className="splash">
         <h1 className="logo">buildr</h1>
         <div className="splash-date">Daily village · {pretty}</div>
